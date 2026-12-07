@@ -88,4 +88,16 @@ test("New Gen prospects resolve their submitted face assets, including Daniel Cu
     realPlayerFace("Tiziano Bolaños"),
     "/player-faces/real/Tiziano%20Bola%C3%B1os.png",
   );
+  assert.equal(
+    realPlayerFace("Karim Benzema"),
+    "/player-faces/real/Karim%20Benzema.png",
+  );
+  assert.equal(
+    realPlayerFace("Paul Pogba"),
+    "/player-faces/real/Paul%20Pogba.png",
+  );
+  assert.equal(
+    realPlayerFace("Sergio Ramos"),
+    "/player-faces/real/Sergio%20Ramos.png",
+  );
 });

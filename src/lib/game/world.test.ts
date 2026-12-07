@@ -9,6 +9,7 @@ import { buildSeasonSchedule, createCareer } from "./world.ts";
 import { buildSquad } from "./squads.ts";
 import { Rng } from "./rng.ts";
 import { applyPromotionRelegation } from "./divisions.ts";
+import { normalizePlayerName } from "./player-name.ts";
 
 describe("Tercera División Argentina", () => {
   it("is selectable from Argentina and runs a full playable season", () => {
@@ -55,6 +56,24 @@ describe("Tercera División Argentina", () => {
     for (const id of ["tpa_buenos_aires_city", "tpa_juventud_pringles", "tpa_las_mandarinas"]) {
       assert.equal(clubById(id).league, "promocionalAmateur");
     }
+  });
+});
+
+describe("Nombres de jugadores", () => {
+  it("does not repeat a player name across the initial squads and free agents", () => {
+    const save = createCareer("rma", 2026);
+    const seenNames = new Set<string>();
+
+    for (const player of [...save.players, ...save.freeAgents]) {
+      const normalizedName = normalizePlayerName(player.name);
+      assert.ok(!seenNames.has(normalizedName), `duplicate player name: ${player.name}`);
+      seenNames.add(normalizedName);
+    }
+
+    assert.equal(
+      save.players.filter((player) => normalizePlayerName(player.name) === "zezinhomaravilha").length,
+      1,
+    );
   });
 });
 

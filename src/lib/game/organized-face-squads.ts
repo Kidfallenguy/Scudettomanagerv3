@@ -283,14 +283,6 @@ export const ORGANIZED_FACE_SQUADS: Record<string, StarSeed[]> = {
       "nat": "ESP",
       "pot": 85
     },
-    {
-      "name": "Karem Al-Khoras",
-      "pos": "ST",
-      "ovr": 58,
-      "age": 17,
-      "nat": "KSA",
-      "pot": 93
-    }
   ],
   "bet": [
     {
@@ -628,14 +620,6 @@ export const ORGANIZED_FACE_SQUADS: Record<string, StarSeed[]> = {
       "nat": "ESP",
       "pot": 85
     },
-    {
-      "name": "Gonzalo Sanguinetti",
-      "pos": "ST",
-      "ovr": 70,
-      "age": 20,
-      "nat": "URU",
-      "pot": 96
-    }
   ],
   "dep": [
     {
@@ -2393,14 +2377,6 @@ export const ORGANIZED_FACE_SQUADS: Record<string, StarSeed[]> = {
       "nat": "MAR",
       "pot": 87
     },
-    {
-      "name": "Pippe Mazini",
-      "pos": "CB",
-      "ovr": 68,
-      "age": 19,
-      "nat": "ITA",
-      "pot": 95
-    }
   ],
   "ray": [
     {

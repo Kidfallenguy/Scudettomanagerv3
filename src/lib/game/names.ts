@@ -1,5 +1,6 @@
 import type { LeagueKind, Pos } from "./types";
 import type { Rng } from "./rng";
+import { normalizePlayerName } from "./player-name.ts";
 
 export const FIRST: Record<string, string[]> = {
   ALB: [
@@ -1317,13 +1318,14 @@ const NAME_POOL_FALLBACK: Record<string, string> = {
 export function makeName(rng: Rng, nat: string, used: Set<string>): string {
   const pool = FIRST[nat] ? nat : (NAME_POOL_FALLBACK[nat] ?? "ITA");
   const candidates = availableNameCandidates(pool, used);
+  const usedNameKeys = normalizedUsedNames(used);
 
   while (candidates.candidates.length > 0) {
     const index = rng.int(0, candidates.candidates.length - 1);
     const name = candidates.candidates[index]!;
     const last = candidates.candidates.pop()!;
     if (index < candidates.candidates.length) candidates.candidates[index] = last;
-    if (used.has(name)) continue;
+    if (usedNameKeys.has(normalizePlayerName(name))) continue;
     rememberUsedName(used, name);
     return name;
   }
@@ -1348,7 +1350,7 @@ function fallbackName(
     const last = lasts[pair % lasts.length]!;
     const initial = index % INITIALS.length;
     const name = `${first} ${INITIALS[initial]}. ${last}`;
-    if (!used.has(name)) {
+    if (!normalizedUsedNames(used).has(normalizePlayerName(name))) {
       candidates.fallbackIndex = (index + 1) % fallbackCount;
       rememberUsedName(used, name);
       return name;
@@ -1357,14 +1359,18 @@ function fallbackName(
 
   for (let i = 0; i < 64; i++) {
     const n = `${rng.pick(firsts)} ${rng.pick(lasts)}-${rng.pick(lasts)}`;
-    if (!used.has(n)) {
+    if (!normalizedUsedNames(used).has(normalizePlayerName(n))) {
       rememberUsedName(used, n);
       return n;
     }
   }
   const first = rng.pick(firsts);
   const last = rng.pick(lasts);
-  const n = `${first} ${last} Jr.`;
+  let n = `${first} ${last} Jr.`;
+  let suffix = 2;
+  while (normalizedUsedNames(used).has(normalizePlayerName(n))) {
+    n = `${first} ${last} Jr. ${suffix++}`;
+  }
   rememberUsedName(used, n);
   return n;
 }
@@ -1376,7 +1382,7 @@ const NAME_AVAILABILITY = new WeakMap<Set<string>, Map<string, NamePoolAvailabil
 const NORMALIZED_USED_NAMES = new WeakMap<Set<string>, Set<string>>();
 
 function normalizedName(name: string) {
-  return name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
+  return normalizePlayerName(name);
 }
 
 export function normalizedUsedNames(used: Set<string>): Set<string> {
@@ -4592,7 +4598,6 @@ export const MANUAL_SQUADS: Record<string, StarSeed[]> = {
     { name: "Gianluca Scamacca", pos: "ST", ovr: 80, age: 27, nat: "ITA" },
     { name: "Lazar Samardžić", pos: "CAM", ovr: 79, age: 24, nat: "SRB", pot: 85 },
     { name: "Nicola Zalewski", pos: "LW", ovr: 78, age: 24, nat: "POL", pot: 84 },
-    { name: "Luka Saric", pos: "CAM", ovr: 63, age: 18, nat: "CRO", pot: 97 },
   ],
   rom: [
     { name: "Mile Svilar", pos: "GK", ovr: 84, age: 26, nat: "SRB", pot: 87 },
@@ -4607,7 +4612,6 @@ export const MANUAL_SQUADS: Record<string, StarSeed[]> = {
     { name: "Donyell Malen", pos: "ST", ovr: 82, age: 27, nat: "NED" },
     { name: "Stephan El Shaarawy", pos: "LW", ovr: 78, age: 33, nat: "ITA" },
     { name: "Niccolò Pisilli", pos: "CM", ovr: 76, age: 21, nat: "ITA", pot: 86 },
-    { name: "Zezinho Maravilha", pos: "RB", ovr: 73, age: 19, nat: "BRA", pot: 97 },
   ],
   laz: [
     { name: "Christos Mandas", pos: "GK", ovr: 79, age: 24, nat: "GRE", pot: 85 },
@@ -4631,7 +4635,6 @@ export const MANUAL_SQUADS: Record<string, StarSeed[]> = {
     { name: "Nicolò Fagioli", pos: "CM", ovr: 79, age: 25, nat: "ITA", pot: 85 },
     { name: "Andrea Colpani", pos: "CAM", ovr: 77, age: 27, nat: "ITA" },
     { name: "Moise Kean", pos: "ST", ovr: 82, age: 26, nat: "ITA" },
-    { name: "Can Öztürk", pos: "CB", ovr: 62, age: 18, nat: "TUR", pot: 93 },
   ],
   bol: [
     { name: "Łukasz Skorupski", pos: "GK", ovr: 80, age: 35, nat: "POL" },
@@ -4662,7 +4665,6 @@ export const MANUAL_SQUADS: Record<string, StarSeed[]> = {
     { name: "Ruslan Malinovskyi", pos: "CAM", ovr: 78, age: 33, nat: "UKR" },
     { name: "Junior Messias", pos: "RW", ovr: 77, age: 35, nat: "BRA" },
     { name: "Koni De Winter", pos: "CB", ovr: 80, age: 24, nat: "BEL", pot: 86 },
-    { name: "Duarte Santos", pos: "RW", ovr: 64, age: 18, nat: "POR", pot: 97 },
   ],
   udi: [
     { name: "Maduka Okoye", pos: "GK", ovr: 78, age: 26, nat: "NGA", pot: 83 },
@@ -4739,7 +4741,6 @@ export const MANUAL_SQUADS: Record<string, StarSeed[]> = {
     { name: "Nahuel Estévez", pos: "CM", ovr: 76, age: 29, nat: "ARG" },
     { name: "Alessandro Circati", pos: "CB", ovr: 76, age: 22, nat: "AUS", pot: 84 },
     { name: "Valentin Mihăilă", pos: "LW", ovr: 75, age: 26, nat: "ROU" },
-    { name: "Álvaro Barreto", pos: "LB", ovr: 67, age: 18, nat: "ESP", pot: 94 },
   ],
   lec: [
     { name: "Wladimiro Falcone", pos: "GK", ovr: 78, age: 31, nat: "ITA" },
@@ -4897,7 +4898,6 @@ mci: [
     { name: "Mason Greenwood", pos: "RW", ovr: 81, age: 24, nat: "ENG" },
     { name: "Timothy Weah", pos: "RW", ovr: 77, age: 26, nat: "USA" },
     { name: "Amine Gouiri", pos: "ST", ovr: 80, age: 26, nat: "ALG" },
-    { name: "Bastian Belmont", pos: "CM", ovr: 70, age: 20, nat: "FRA", pot: 94 },
   ],
 
   asm: [
@@ -4952,7 +4952,6 @@ mci: [
     { name: "Ethan Mbappé", pos: "RW", ovr: 74, age: 19, nat: "FRA", pot: 85 },
     { name: "Félix Correia", pos: "LW", ovr: 75, age: 25, nat: "POR" },
     { name: "Gaëtan Perrin", pos: "RW", ovr: 74, age: 30, nat: "FRA" },
-    { name: "Garreth Ravenscroft", pos: "CM", ovr: 64, age: 19, nat: "ENG", pot: 95 },
   
   ],
   nic: [
@@ -4969,8 +4968,6 @@ mci: [
     { name: "Elye Wahi", pos: "ST", ovr: 79, age: 23, nat: "FRA", pot: 85 },
     { name: "Gauthier Hein", pos: "RW", ovr: 75, age: 30, nat: "FRA" },
     { name: "Nathan Ngoumou", pos: "RW", ovr: 75, age: 26, nat: "FRA" },
-    { name: "Olek Zaren", pos: "GK", ovr: 63, age: 18, nat: "UKR", pot: 97 },
-    { name: "Matěj Kovář", pos: "CDM", ovr: 71, age: 20, nat: "CZE", pot: 92 },
   ],
 
   rcl: [
@@ -4986,7 +4983,6 @@ mci: [
     { name: "Odsonne Édouard", pos: "ST", ovr: 78, age: 28, nat: "FRA" },
     { name: "Franjo Ivanović", pos: "ST", ovr: 76, age: 22, nat: "CRO", pot: 83 },
     { name: "Florian Sotoca", pos: "ST", ovr: 74, age: 35, nat: "FRA" },
-    { name: "Tariq Balogun", pos: "CAM", ovr: 61, age: 17, nat: "NGA", pot: 95 },
   ],
 
   sre: [
@@ -5081,7 +5077,6 @@ mci: [
     { name: "Lassine Sinayoko", pos: "ST", ovr: 74, age: 26, nat: "MLI" },
     { name: "Ado Onaiwu", pos: "ST", ovr: 73, age: 30, nat: "JPN" },
     { name: "Rayan Aït-Nouri", pos: "LB", ovr: 74, age: 25, nat: "ALG" },
-    { name: "Mateo Valdes", pos: "RW", ovr: 62, age: 19, nat: "COL", pot: 96 },
   ],
 
   hac: [
@@ -5108,7 +5103,6 @@ mci: [
     { name: "Ibrahima Niane", pos: "ST", ovr: 74, age: 27, nat: "SEN" },
     { name: "Loïs Diony", pos: "ST", ovr: 73, age: 33, nat: "FRA" },
     { name: "Zinedine Ferhat", pos: "RW", ovr: 73, age: 33, nat: "ALG" },
-    { name: "Isak Rønning", pos: "ST", ovr: 71, age: 19, nat: "NOR", pot: 97 },
   ],
 
   lor: [
@@ -5148,7 +5142,6 @@ mci: [
     { name: "Wilson Isidor", pos: "ST", ovr: 74, age: 25, nat: "FRA" },
     { name: "Andreas Bruus", pos: "RB", ovr: 72, age: 27, nat: "DEN" },
     { name: "Thierno Baldé", pos: "RB", ovr: 71, age: 24, nat: "FRA", pot: 78 },
-    { name: "Ze Mvondo", pos: "ST", ovr: 65, age: 18, nat: "CMR", pot: 95 },
   ],
 
   lmn: [
@@ -5268,7 +5261,6 @@ che: [
   { name: "Geovany Quenda", pos: "RW", ovr: 80, age: 19, nat: "POR", pot: 89 },
   { name: "João Pedro", pos: "ST", ovr: 85, age: 25, nat: "BRA", pot: 89 },
   { name: "Emmanuel Emegha", pos: "ST", ovr: 79, age: 23, nat: "NED", pot: 86 },
-  { name: "Makoto Tae-ho", pos: "LW", ovr: 66, age: 18, nat: "KOR", pot: 93 },
 ],
 rbl: [ // Muy bueno → 15
   { name: "Maarten Vandevoordt", pos: "GK", ovr: 80, age: 24, nat: "BEL", pot: 85 },
@@ -5303,7 +5295,6 @@ b04: [ // Muy bueno → 15
   { name: "Nathan Tella", pos: "RW", ovr: 78, age: 27, nat: "NGA" },
   { name: "Robert Andrich", pos: "CDM", ovr: 78, age: 32, nat: "GER" },
   { name: "Mark Flekken", pos: "GK", ovr: 79, age: 33, nat: "NED" },
-  { name: "Nikolas Rathmann", pos: "LW", ovr: 69, age: 19, nat: "GER", pot: 96 },
 ],
 vfb: [ // Bueno → 10+
   { name: "Angelo Stiller", pos: "CM", ovr: 84, age: 25, nat: "GER", pot: 87 },
@@ -5317,7 +5308,6 @@ vfb: [ // Bueno → 10+
   { name: "Ramon Hendriks", pos: "CB", ovr: 78, age: 25, nat: "NED", pot: 83 },
   { name: "Atakan Karazor", pos: "CDM", ovr: 78, age: 29, nat: "TUR" },
   { name: "Josha Vagnoman", pos: "RB", ovr: 77, age: 25, nat: "GER" },
-  { name: "Viggo Sahlen", pos: "GK", ovr: 70, age: 20, nat: "SWE", pot: 93 },
 ],
 sge: [ // Bueno → 10+
   { name: "Can Uzun", pos: "CAM", ovr: 82, age: 20, nat: "TUR", pot: 89 },
@@ -5342,7 +5332,6 @@ scf: [ // Bueno → 10+
   { name: "Niklas Beste", pos: "RW", ovr: 78, age: 27, nat: "GER" },
   { name: "Mio Backhaus", pos: "GK", ovr: 77, age: 22, nat: "GER", pot: 84 },
   { name: "Philipp Treu", pos: "RB", ovr: 77, age: 25, nat: "GER", pot: 82 },
-  { name: "Eryk Mavren", pos: "CB", ovr: 59, age: 17, nat: "POL", pot: 97 },
 ],
  bmg: [ // Bueno → 10
   { name: "Tim Kleindienst", pos: "ST", ovr: 79, age: 31, nat: "GER" },
@@ -5355,7 +5344,6 @@ scf: [ // Bueno → 10+
   { name: "Moritz Nicolas", pos: "GK", ovr: 76, age: 28, nat: "GER" },
   { name: "Lukas Ullrich", pos: "LB", ovr: 75, age: 22, nat: "GER", pot: 81 },
   { name: "Florian Neuhaus", pos: "CM", ovr: 76, age: 29, nat: "GER" },
-  { name: "Yassine El Kaiser", pos: "RW", ovr: 60, age: 17, nat: "MAR", pot: 94 },
 ],
 
 svw: [ // Bueno → 10
@@ -5382,7 +5370,6 @@ tsg: [ // Bueno → 10
   { name: "Ihlas Bebou", pos: "RW", ovr: 75, age: 32, nat: "TOG" },
   { name: "Stanley Nsoki", pos: "CB", ovr: 75, age: 27, nat: "FRA" },
   { name: "Oliver Baumann", pos: "GK", ovr: 78, age: 36, nat: "GER" },
- { name: "Lothar Velsen", pos: "CB", ovr: 72, age: 20, nat: "GER", pot: 94 }
 ],
 
 m05: [ // Bueno → 10
@@ -5431,7 +5418,6 @@ koe: [ // Más o menos → 8
   { name: "Julian Chabot", pos: "CB", ovr: 75, age: 28, nat: "GER" },
   { name: "Marvin Schwäbe", pos: "GK", ovr: 76, age: 31, nat: "GER" },
   { name: "Denis Huseinbasic", pos: "CM", ovr: 74, age: 25, nat: "BIH", pot: 79 },
-  { name: "Marek Voller", pos: "GK", ovr: 61, age: 19, nat: "GER", pot: 96 },
 ],
 
 hsv: [ // Más o menos → 8
@@ -5443,7 +5429,6 @@ hsv: [ // Más o menos → 8
   { name: "Miro Muheim", pos: "LB", ovr: 75, age: 28, nat: "SUI" },
   { name: "Daniel Heuer Fernandes", pos: "GK", ovr: 75, age: 33, nat: "POR" },
   { name: "Jean-Luc Dompé", pos: "LW", ovr: 75, age: 31, nat: "FRA" },
-  { name: "Iker Aranda", pos: "CAM", ovr: 72, age: 20, nat: "ESP", pot: 96 },
 ],
 
 s04: [ // Ascendido → 8
@@ -5565,7 +5550,6 @@ new: [
   { name: "Matías Fernández-Pardo", pos: "ST", ovr: 80, age: 21, nat: "ESP", pot: 87 },
   { name: "William Osula", pos: "ST", ovr: 79, age: 23, nat: "DEN", pot: 85 },
   { name: "Yoane Wissa", pos: "ST", ovr: 80, age: 30, nat: "COD" },
-  { name: "Noel Berglund", pos: "CDM", ovr: 67, age: 18, nat: "SWE", pot: 93 },
 ],
 avl: [
   { name: "Zion Suzuki", pos: "GK", ovr: 80, age: 24, nat: "JPN", pot: 86 },
@@ -5616,7 +5600,6 @@ bha: [
   { name: "Charalampos Kostoulas", pos: "ST", ovr: 78, age: 19, nat: "GRE", pot: 88 },
   { name: "Evan Ferguson", pos: "ST", ovr: 80, age: 21, nat: "IRL", pot: 88 },
   { name: "Stefanos Tzimas", pos: "ST", ovr: 77, age: 20, nat: "GRE", pot: 86 },
-  { name: "Shuichi Kasane", pos: "CDM", ovr: 62, age: 18, nat: "JPN", pot: 97 },
 ],
 bre: [
   { name: "Caoimhín Kelleher", pos: "GK", ovr: 82, age: 27, nat: "IRL", pot: 85 },
@@ -5671,7 +5654,6 @@ cry: [
   { name: "Jørgen Strand Larsen", pos: "ST", ovr: 82, age: 26, nat: "NOR", pot: 86 },
   { name: "Jean-Philippe Mateta", pos: "ST", ovr: 81, age: 29, nat: "FRA" },
   { name: "Eddie Nketiah", pos: "ST", ovr: 78, age: 27, nat: "ENG" },
-  { name: "Lukas Van Dorn", pos: "CB", ovr: 64, age: 18, nat: "NED", pot: 96 },
 ],
 eve: [
   { name: "Jordan Pickford", pos: "GK", ovr: 84, age: 32, nat: "ENG" },
@@ -5826,7 +5808,6 @@ sun: [
   { name: "Chemsdine Talbi", pos: "RW", ovr: 78, age: 21, nat: "BEL", pot: 86 },
   { name: "Brian Brobbey", pos: "ST", ovr: 82, age: 24, nat: "NED", pot: 87 },
   { name: "Wilson Isidor", pos: "ST", ovr: 78, age: 26, nat: "FRA", pot: 84 },
-  { name: "Frank Kocsis", pos: "CB", ovr: 67, age: 19, nat: "HUN", pot: 92 },
 ],
 ips: [
   { name: "Kjell Scherpen", pos: "GK", ovr: 76, age: 26, nat: "NED", pot: 81 },
@@ -5856,7 +5837,6 @@ ips: [
   { name: "Zian Flemming", pos: "ST", ovr: 78, age: 28, nat: "NED" },
   { name: "Emersonn", pos: "ST", ovr: 76, age: 22, nat: "BRA", pot: 84 },
   { name: "Chuba Akpom", pos: "ST", ovr: 76, age: 30, nat: "ENG" },
-  { name: "Niko Newman", pos: "RB", ovr: 58, age: 18, nat: "PHI", pot: 95 },
 ],
 cov: [
   { name: "Carl Rushworth", pos: "GK", ovr: 78, age: 25, nat: "ENG", pot: 84 },
@@ -5950,7 +5930,6 @@ rac: [ // Racing de Santander
   { name: "Andrés Martín", pos: "RW", ovr: 77, age: 27, nat: "ESP", pot: 80 },
   { name: "Yassir Zabiri", pos: "ST", ovr: 77, age: 21, nat: "MAR", pot: 87 },
   { name: "Asier Villalibre", pos: "ST", ovr: 76, age: 29, nat: "ESP", pot: 76 },
-  { name: "Pippe Mazini", pos: "CB", ovr: 68, age: 19, nat: "ITA", pot: 95 },
 ],
 
 mlg: [ // Málaga
@@ -5966,7 +5945,6 @@ mlg: [ // Málaga
   { name: "David Larrubia", pos: "RW", ovr: 77, age: 24, nat: "ESP", pot: 82 },
   { name: "Juan Cruz", pos: "LW", ovr: 76, age: 26, nat: "ESP", pot: 79 },
   { name: "Adrián Niño", pos: "ST", ovr: 75, age: 22, nat: "ESP", pot: 83 },
-  { name: "Kel Ashford", pos: "LB", ovr: 65, age: 19, nat: "USA", pot: 93 },
 ],
 ath: [
   { name: "Unai Simón", pos: "GK", ovr: 85, age: 29, nat: "ESP", pot: 86 },
@@ -5983,7 +5961,6 @@ ath: [
   { name: "Álex Berenguer", pos: "LW", ovr: 79, age: 31, nat: "ESP", pot: 79 },
   { name: "Iñaki Williams", pos: "ST", ovr: 81, age: 32, nat: "GHA", pot: 81 },
   { name: "Gorka Guruzeta", pos: "ST", ovr: 79, age: 30, nat: "ESP", pot: 79 },
-  { name: "Karem Al-Khoras", pos: "ST", ovr: 58, age: 17, nat: "KSA", pot: 93 },
 ],
 vil: [
   { name: "Luiz Júnior", pos: "GK", ovr: 78, age: 25, nat: "BRA", pot: 83 },
@@ -6075,7 +6052,6 @@ cel: [
   { name: "Jones El-Abdellaoui", pos: "RW", ovr: 75, age: 20, nat: "NOR", pot: 83 },
   { name: "Pablo Durán", pos: "ST", ovr: 76, age: 25, nat: "ESP", pot: 80 },
   { name: "Iago Aspas", pos: "ST", ovr: 80, age: 39, nat: "ESP", pot: 80 },
-  { name: "Gonzalo Sanguinetti", pos: "ST", ovr: 70, age: 20, nat: "URU", pot: 96 },
 ],
 osa: [
   { name: "Sergio Herrera", pos: "GK", ovr: 80, age: 33, nat: "ESP", pot: 80 },
@@ -6357,7 +6333,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Emiliano Rigoni", pos: "RW", ovr: 73, age: 33, nat: "ARG" },
     { name: "Nicolás Fernández", pos: "ST", ovr: 76, age: 30, nat: "ARG" },
     { name: "Lucas Passerini", pos: "ST", ovr: 74, age: 32, nat: "ARG" },
-    { name: "Gael Salvatierra", pos: "CM", ovr: 59, age: 17, nat: "PER", pot: 96 },
   ],
   est: [ // Estudiantes LP (~€54.7m) - verificado 3/10/2026
     { name: "Fernando Muslera", pos: "GK", ovr: 74, age: 40, nat: "URU", pot: 74 },
@@ -6380,7 +6355,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Fabricio Pérez", pos: "RW", ovr: 76, age: 20, nat: "ARG", pot: 83 },
     { name: "Joaquín Correa", pos: "ST", ovr: 75, age: 32, nat: "ARG" },
     { name: "Adolfo Gaich", pos: "ST", ovr: 73, age: 27, nat: "ARG" },
-    { name: "Facundo Varela", pos: "CB", ovr: 71, age: 20, nat: "URU", pot: 95 },
   ],
     cai: [ // Independiente (~€33.5m) - verificado 3/10/2026
     { name: "Santiago Mele", pos: "GK", ovr: 75, age: 29, nat: "URU" },
@@ -6454,7 +6428,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Tiziano Perrotta", pos: "ST", ovr: 76, age: 19, nat: "ARG", pot: 84 },
     { name: "Leandro Fernández", pos: "ST", ovr: 71, age: 35, nat: "ARG", pot: 71 },
     { name: "Tomás Pérez", pos: "ST", ovr: 70, age: 20, nat: "ARG", pot: 78 },
-    { name: "Fernando Castaño", pos: "RB", ovr: 60, age: 17, nat: "COL", pot: 96 },
   ],
     tal: [ // Talleres (~€37m) - verificado 3/10/2026
     { name: "Ezequiel Unsain", pos: "GK", ovr: 75, age: 31, nat: "ARG" },
@@ -6510,7 +6483,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Gonzalo Morales", pos: "ST", ovr: 72, age: 23, nat: "ARG", pot: 77 },
     { name: "Norberto Briasco", pos: "ST", ovr: 71, age: 30, nat: "ARM" },
     { name: "Enzo Taborda", pos: "LW", ovr: 70, age: 21, nat: "ARG", pot: 76 },
-    { name: "Gerson Ribeiro", pos: "CAM", ovr: 68, age: 19, nat: "BRA", pot: 94 },
   ],
     tig: [ // Tigre (datos 2026)
     { name: "Felipe Zenobio", pos: "GK", ovr: 73, age: 25, nat: "ARG", pot: 78 },
@@ -6545,7 +6517,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Matías Cóccaro", pos: "ST", ovr: 75, age: 28, nat: "URU" },
     { name: "Ignacio Ramírez", pos: "ST", ovr: 73, age: 29, nat: "URU" },
     { name: "Mateo García", pos: "RW", ovr: 72, age: 30, nat: "ARG" },
-    { name: "Javier Bocchini", pos: "LW", ovr: 73, age: 20, nat: "ARG", pot: 95 },
   ],
   rca: [ // Racing (~€62m) - verificado 2026
     { name: "Facundo Cambeses", pos: "GK", ovr: 78, age: 29, nat: "ARG" },
@@ -6563,7 +6534,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
     { name: "Ignacio Rodríguez", pos: "LW", ovr: 73, age: 24, nat: "ARG", pot: 78 },
     { name: "Adrián Martínez", pos: "ST", ovr: 78, age: 33, nat: "ARG" }, // del ejemplo original actualizado
     { name: "Marcos Rojo", pos: "CB", ovr: 72, age: 36, nat: "ARG", pot: 72 },
-    { name: "Valentín Aimar", pos: "CM", ovr: 69, age: 19, nat: "ARG", pot: 96 },
   ],
   ban: [ // Banfield (datos 2026)
     { name: "Gino Santilli", pos: "GK", ovr: 72, age: 24, nat: "ARG", pot: 78 },
@@ -6584,7 +6554,6 @@ irv: [ // Independiente Rivadavia (~€41.6m)
   ],
   pla: [ // Platense (datos 2026)
     { name: "Juan Pablo Cozzani", pos: "GK", ovr: 74, age: 27, nat: "ARG" },
-    { name: "Thiago Ferreyra", pos: "GK", ovr: 66, age: 18, nat: "ARG", pot: 94 },
     { name: "Brian Bustos", pos: "GK", ovr: 71, age: 30, nat: "ARG" },
     { name: "Ignacio Vázquez", pos: "CB", ovr: 74, age: 29, nat: "ARG" },
     { name: "Tomás Silva", pos: "CB", ovr: 72, age: 23, nat: "ARG", pot: 77 },

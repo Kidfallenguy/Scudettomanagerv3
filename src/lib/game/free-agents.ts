@@ -3,7 +3,7 @@ import { aiTerms, applyTerms, contractEndLabel, renewedContract } from "./contra
 import { ensureFinance, financeOf, logTransfer, wageRoom } from "./finance";
 import { clamp, playerValue, uid } from "./format";
 import { normalizePotential } from "./potential";
-import { cachePlayerPortrait } from "./face-assets";
+import { cachePlayerPortrait, realPlayerFace } from "./face-assets";
 import { ensurePos } from "./positions";
 import type { Rng } from "./rng";
 import { FREE_AGENT_EXTRAS } from "./names";
@@ -43,6 +43,7 @@ export function seedFreeAgents(rng: Rng, used: Set<string>, count = 70): Player[
     if (used.has(seed.name)) return;
     const p = generated(rng.pick(real).id, seed.pos, 51_000 + i, 60, rng, used);
     p.name = seed.name;
+    p.portraitUrl = realPlayerFace(seed.name) ?? p.portraitUrl;
     p.nat = seed.nat;
     p.age = seed.age;
     p.pos = seed.pos;

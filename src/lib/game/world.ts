@@ -89,6 +89,8 @@ import { seedFreeAgents } from "./free-agents";
 import { historicalFor, trophyLabel, type HonourKind } from "./honours";
 import { trophyName, trophyPrize } from "./prizes";
 import { Rng } from "./rng";
+import { makeName } from "./names";
+import { normalizePlayerName } from "./player-name.ts";
 import { creditTitleIdolatry } from "./player-relations";
 import {
   SAUDI_KINGS_CUP_CONFIG,
@@ -143,6 +145,32 @@ function roundRobin(ids: string[]): Array<Array<[string, string]>> {
     arr.splice(1, 0, last);
   }
   return rounds;
+}
+
+function ensureUniqueInitialPlayerNames(
+  players: GameSave["players"],
+  freeAgents: GameSave["freeAgents"],
+  rng: Rng,
+  usedNames: Set<string>,
+): void {
+  const allPlayers = [...players, ...freeAgents];
+  const orderedPlayers = [
+    ...allPlayers.filter((player) => !player.id.includes("-g-")),
+    ...allPlayers.filter((player) => player.id.includes("-g-")),
+  ];
+  const seenNames = new Set<string>();
+
+  for (const player of orderedPlayers) {
+    let nameKey = normalizePlayerName(player.name);
+    if (seenNames.has(nameKey)) {
+      player.name = makeName(rng, player.nat, usedNames);
+      nameKey = normalizePlayerName(player.name);
+    }
+    if (seenNames.has(nameKey)) {
+      throw new Error(`Could not assign a unique name to player ${player.id}.`);
+    }
+    seenNames.add(nameKey);
+  }
 }
 
 function mlsSchedule(ids: string[]): Array<Array<[string, string]>> {
@@ -1507,6 +1535,7 @@ export function createCareer(clubId: ClubId, seed = Date.now() % 1_000_000_000, 
   plantHiddenGems(players, rng);
   for (let i = 0; i < players.length; i++) players[i] = ensureTerms(players[i]!);
   const freeAgents = seedFreeAgents(rng, used).map(ensureTerms);
+  ensureUniqueInitialPlayerNames(players, freeAgents, rng, used);
   const club = clubById(clubId);
   const squad = players.filter((p) => p.clubId === clubId);
   const leagueTables = emptyLeagueTables();
