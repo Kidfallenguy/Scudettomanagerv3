@@ -1120,12 +1120,16 @@ export function Market() {
                   <PlayerPortrait player={player} size="row" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{player.name}</p>
-                    <p className="truncate text-[11px] text-fg-muted">
-                      {POS_LABEL[player.pos]} · {player.age} años · POT {player.pot}
-                      {" · "}
+                    <p className="flex min-w-0 flex-wrap items-center gap-x-1 text-[11px] text-fg-muted">
+                      <span className="min-w-0 truncate">
+                        {POS_LABEL[player.pos]} · {player.age} años
+                      </span>
+                      <span className="shrink-0 rounded bg-elevated px-1.5 font-semibold text-fg">
+                        POT {player.pot}
+                      </span>
                       {player.clubId === FREE_AGENT
-                        ? "Agente libre"
-                        : clubById(player.clubId).short}
+                        ? <span className="shrink-0">Agente libre</span>
+                        : <span className="min-w-0 truncate">· {clubById(player.clubId).short}</span>}
                     </p>
                   </div>
                   <span className={cn("shrink-0 font-display text-lg tabular-nums", ovrClass(player.ovr))}>
@@ -1609,10 +1613,19 @@ function MarketRow({
           <span className="block truncate text-sm font-medium">
             {player.name}
           </span>
-          <span className="block truncate text-[11px] text-fg-muted">
-            {POS_LABEL[player.pos]} · {player.age} años · POT {player.pot}
-            {player.nat ? ` · ${NAT_LABEL[player.nat] ?? player.nat}` : ""}
-            {player.listed ? " · en venta" : ""}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-[11px] text-fg-muted">
+            <span className="min-w-0 truncate">
+              {POS_LABEL[player.pos]} · {player.age} años
+            </span>
+            <span className="shrink-0 rounded bg-elevated px-1.5 font-semibold text-fg">
+              POT {player.pot}
+            </span>
+            {player.nat ? (
+              <span className="min-w-0 truncate">
+                · {NAT_LABEL[player.nat] ?? player.nat}
+              </span>
+            ) : null}
+            {player.listed ? <span className="shrink-0">· en venta</span> : null}
           </span>
         </span>
         {club ? (

@@ -4,6 +4,7 @@ import { applyBoardMatch, closeBoardSeason } from "./board";
 import { sponsorMatchBonus, sponsorObjectiveBonus } from "./sponsors";
 import { clubById, isDomesticCompetition, playableLeague } from "./clubs";
 import { resolveScouts } from "./academy";
+import { advancePaidScoutSearches } from "./scouting";
 import {
   UCL_FINAL_ROUND,
   UECL_FINAL_ROUND,
@@ -714,6 +715,31 @@ export function simSlot(
       tone: "good",
       title: `Promesa: ${y.name}`,
       body: `${y.nat} · ${y.pos} · GRL ${y.ovr} / POT ${y.pot}. Ficha de ${formatMoney(y.fee)}.`,
+    });
+  }
+  const searchNames = new Set([
+    ...save.players.map((player) => player.name),
+    ...save.academy.map((player) => player.name),
+    ...save.freeAgents.map((player) => player.name),
+    ...(save.scoutSearches ?? []).flatMap((search) =>
+      search.candidates.map((player) => player.name),
+    ),
+  ]);
+  const searchProgress = advancePaidScoutSearches(
+    save.scoutSearches ?? [],
+    save.seed + save.week * 997,
+    save.clubId,
+    save.academyLevel,
+    searchNames,
+  );
+  save.scoutSearches = searchProgress.searches;
+  for (const search of searchProgress.completed) {
+    save.news.unshift({
+      id: newsId(),
+      week: save.week,
+      tone: "good",
+      title: "Informe de ojeador listo",
+      body: `${search.candidates.length} jugadores encontrados en ${search.countryName}.`,
     });
   }
 

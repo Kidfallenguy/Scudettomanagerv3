@@ -838,6 +838,28 @@ test("6. juvenil: makeYouth / resolveScouts / youthToPlayer siempre con posició
   }
 });
 
+test("los juveniles tienen un retrato estable desde el ojeo y lo conservan al subir", () => {
+  const youth = makeYouth(new Rng(14), "ARG", new Set(), USER, 1, {
+    id: "y-test-prospect",
+    ovr: 56,
+    pot: 70,
+  });
+  const face = regenFaceForPlayer(youth.id);
+  assert.equal(youth.portraitUrl, face);
+  assert.equal(
+    youthToPlayer(youth, USER, new Rng(15)).portraitUrl,
+    face,
+  );
+  assert.equal(
+    youthToPlayer(
+      { ...youth, portraitUrl: undefined },
+      USER,
+      new Rng(15),
+    ).portraitUrl,
+    face,
+  );
+});
+
 test("6b. subir un juvenil guardado sin posición (partida vieja) deja un jugador con posición", () => {
   load(setup(20, 0));
   const y = {

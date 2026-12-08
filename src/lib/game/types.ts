@@ -778,6 +778,8 @@ export interface TrainingReport {
 export interface YouthPlayer {
   id: string;
   name: string;
+  portraitUrl?: string;
+  discountPct?: 10 | 20 | 30 | 40;
   nat: string;
   age: number;
   pos: Pos;
@@ -796,6 +798,31 @@ export interface ScoutMission {
   cost: number;
   preferredPos: Pos | "ANY";
   tier: 1 | 2 | 3;
+}
+
+export type ScoutProfile =
+  | "prospects"
+  | "balanced"
+  | "veterans"
+  | "unspecified"
+  | "ageRange";
+
+export interface PaidScoutSearch {
+  id: string;
+  countryId: string;
+  countryName: string;
+  nat: string;
+  fee: number;
+  weeksLeft: number;
+  positions: Pos[];
+  profile: ScoutProfile;
+  minAge: number;
+  maxAge: number;
+  candidateCount: number;
+  countByPosition?: Partial<Record<Pos, number>>;
+  candidates: YouthPlayer[];
+  season: number;
+  week: number;
 }
 
 export interface HonourCounts {
@@ -1247,6 +1274,7 @@ export interface GameSave {
   trainingReports: TrainingReport[];
   academy: YouthPlayer[];
   scouts: ScoutMission[];
+  scoutSearches?: PaidScoutSearch[];
   academyLevel: number;
   offers: TransferOffer[];
   /** Players saved by the manager to follow their development in this career. */

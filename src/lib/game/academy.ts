@@ -1,5 +1,5 @@
 import { clubById } from "./clubs";
-import { portraitForGeneratedPlayer } from "./face-assets";
+import { regenFaceForPlayer } from "./face-assets";
 import { clamp, playerValue, playerWage } from "./format";
 import { makeName } from "./names";
 import { coercePos } from "./positions";
@@ -272,9 +272,11 @@ export function makeYouth(
   if (rng.chance(0.012)) pot = clamp(Math.max(pot, 96), ovr, 100);
   const name = forced?.name ?? makeName(rng, nat, used);
   const fee = forced?.fee ?? youthFee(ovr, pot);
+  const id = forced?.id ?? `y-${clubId}-${nat}-${rng.int(1000, 999999)}`;
   return {
-    id: forced?.id ?? `y-${clubId}-${nat}-${rng.int(1000, 999999)}`,
+    id,
     name,
+    portraitUrl: forced?.portraitUrl ?? regenFaceForPlayer(id),
     nat: forced?.nat ?? nat,
     age,
     pos,
@@ -359,7 +361,7 @@ export function youthToPlayer(y: YouthPlayer, clubId: string, rng: Rng): Player 
     ...statsFor(pos, y.ovr, rng),
     ...emptyPlayerExtras(),
     seasonStartOvr: y.ovr,
-    portraitUrl: portraitForGeneratedPlayer(id, y.ovr, y.pot),
+    portraitUrl: y.portraitUrl ?? regenFaceForPlayer(y.id),
   };
 }
 

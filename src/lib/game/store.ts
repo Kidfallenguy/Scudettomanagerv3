@@ -8,6 +8,14 @@ import {
   youthToPlayer,
   scoutCost,
 } from "./academy";
+import {
+  advancePaidScoutSearches,
+  scoutSearchCandidateCount,
+} from "./scouting";
+import type {
+  ScoutSearchControls,
+  ScoutSearchOptions,
+} from "./scouting";
 import { createBoard, normalizeBoard } from "./board";
 import { aiTerms, applyTerms, ensureTerms, renewedContract } from "./contracts";
 import { interestedBuyers } from "./ai-market";
@@ -112,7 +120,7 @@ import {
   isGenericPlayerName,
   makeName,
 } from "./names";
-import { ensurePos, normalizePos } from "./positions";
+import { ensurePos, normalizePos, VALID_POSITIONS } from "./positions";
 import {
   SQUAD_FULL_MSG,
   freeAgentSaleBlockReason,
@@ -179,10 +187,12 @@ import type {
   NewsItem,
   Player,
   Pos,
+  PaidScoutSearch,
   Screen,
   TrainingPlan,
   TrainingReport,
   TrainingTier,
+  YouthPlayer,
 } from "./types";
 import {
   createCareer,
@@ -285,6 +295,13 @@ type Actions = {
     tier: 1 | 2 | 3,
     pos: Pos | "ANY",
   ) => string | null;
+  startPaidScoutSearch: (
+    options: ScoutSearchOptions,
+    controls?: ScoutSearchControls,
+  ) => string | null;
+  advanceScoutSearchNow: (searchId: string) => string | null;
+  signScoutedPlayer: (searchId: string, candidateId: string) => string | null;
+  dismissScoutedPlayer: (searchId: string, candidateId: string) => void;
   signYouth: (youthId: string) => string | null;
   releaseYouth: (youthId: string) => string | null;
   startTraining: (tier: TrainingTier, playerIds: string[]) => string | null;
@@ -525,6 +542,7 @@ export function emptyShell(): GameSave {
     trainingReports: [],
     academy: [],
     scouts: [],
+    scoutSearches: [],
     academyLevel: 1,
     offers: [],
     watchlist: [],
@@ -701,6 +719,12 @@ function pickData(s: GameSave, normalizePlayers = true): GameSave {
       })),
     ),
     scouts: s.scouts ?? [],
+    scoutSearches: (s.scoutSearches ?? []).map((search) => ({
+      ...search,
+      positions: search.positions ?? [],
+      candidates: search.candidates ?? [],
+      countByPosition: search.countByPosition ?? undefined,
+    })),
     academyLevel: s.academyLevel ?? 1,
     offers: s.offers ?? [],
     watchlist: normalizeWatchlist(s.watchlist),
@@ -1103,6 +1127,55 @@ function snapshotSlots(s: GameStore): Array<GameSave | null> {
 
 function cloneSave(s: GameSave): GameSave {
   return structuredClone(pickData(s, false));
+}
+
+function registerYouth(
+  save: GameSave,
+  youth: YouthPlayer,
+  source: "academy" | "scout",
+): string | null {
+  if (!hasSquadRoom(save.players, save.clubId)) return SQUAD_FULL_MSG;
+  if (save.budget < youth.fee) return "No alcanza para ficharlo.";
+
+  save.budget -= youth.fee;
+  const rng = new Rng(save.seed + youth.name.length + save.week);
+  const player = ensureTerms(youthToPlayer(youth, save.clubId, rng));
+  const taken = new Set(
+    save.players.filter((item) => item.clubId === save.clubId).map((item) => item.number),
+  );
+  let shirt = 21;
+  while (taken.has(shirt) && shirt < 99) shirt += 1;
+  player.number = shirt;
+  save.players.push(player);
+  const squad = save.players.filter((item) => item.clubId === save.clubId);
+  const placed = placeNewcomer(save.tactics, squad, player);
+  save.tactics = {
+    ...save.tactics,
+    lineup: placed.lineup,
+    bench: placed.bench,
+  };
+  if (source === "academy") {
+    save.academy = save.academy.filter((item) => item.id !== youth.id);
+  }
+  save.news.unshift({
+    id: uid("n"),
+    week: save.week,
+    tone: "good",
+    title: `${source === "academy" ? "Cantera" : "Ojeador"}: ${player.name}`,
+    body: `Fichado por ${formatMoney(youth.fee)}. GRL ${player.ovr} / POT ${player.pot}.`,
+  });
+  return null;
+}
+
+function scoutNamesInSave(save: GameSave) {
+  return new Set([
+    ...save.players.map((player) => player.name),
+    ...save.academy.map((player) => player.name),
+    ...save.freeAgents.map((player) => player.name),
+    ...(save.scoutSearches ?? []).flatMap((search) =>
+      search.candidates.map((player) => player.name),
+    ),
+  ]);
 }
 
 function cloneRenewalDraft(save: GameSave, playerId: string): GameSave {
@@ -2747,38 +2820,195 @@ export const useGame = create<GameStore>()(
         set({ scouts: s.scouts, budget: s.budget, news: s.news });
         return null;
       },
-      signYouth: (youthId) => {
+      startPaidScoutSearch: (options, controls = {}) => {
         const s = cloneSave(get());
-        const y = s.academy.find((x) => x.id === youthId);
-        if (!y) return "Ya no está en la cantera.";
-        if (!hasSquadRoom(s.players, s.clubId)) return SQUAD_FULL_MSG;
-        if (s.budget < y.fee) return "No alcanza para firmarlo.";
-        s.budget -= y.fee;
-        const rng = new Rng(s.seed + y.name.length + s.week);
-        const p = ensureTerms(youthToPlayer(y, s.clubId, rng));
-        // Dorsal propio (venía en 0) y a la alineación ya, sin esperar al cierre de temporada.
-        const taken = new Set(
-          s.players.filter((x) => x.clubId === s.clubId).map((x) => x.number),
+        const searches = s.scoutSearches ?? [];
+        const country = SCOUT_COUNTRIES.find((item) => item.id === options.countryId);
+        if (!country) return "País no válido.";
+        if (
+          searches.filter((search) => search.weeksLeft > 0).length >=
+          MAX_SCOUTS
+        ) {
+          return "Ya tienes tres búsquedas de ojeador en curso.";
+        }
+
+        const positions = [...new Set(options.positions)].filter((position) =>
+          VALID_POSITIONS.includes(position),
         );
-        let shirt = 21;
-        while (taken.has(shirt) && shirt < 99) shirt += 1;
-        p.number = shirt;
-        s.players.push(p);
-        const squad = s.players.filter((x) => x.clubId === s.clubId);
-        const placed = placeNewcomer(s.tactics, squad, p);
-        s.tactics = {
-          ...s.tactics,
-          lineup: placed.lineup,
-          bench: placed.bench,
+        if (positions.length === 0) return "Elige al menos una posición.";
+        const candidateCount = scoutSearchCandidateCount(
+          positions,
+          options.countByPosition,
+        );
+        if (candidateCount < 1 || candidateCount > 60) {
+          return "La búsqueda debe incluir entre 1 y 60 jugadores.";
+        }
+        if (
+          Object.values(options.countByPosition ?? {}).some(
+            (count) =>
+              !Number.isInteger(count) || count < 0 || count > 20,
+          )
+        ) {
+          return "La cantidad por posición debe estar entre 0 y 20.";
+        }
+        if (
+          !Number.isFinite(options.fee) ||
+          options.fee < 2_000_000 ||
+          options.fee > 100_000_000
+        ) {
+          return "El presupuesto del ojeador debe estar entre €2 M y €100 M.";
+        }
+        if (
+          options.profile === "ageRange" &&
+          (options.minAge < 15 ||
+            options.maxAge > 38 ||
+            options.minAge > options.maxAge)
+        ) {
+          return "El rango de edad no es válido.";
+        }
+
+        const fee = Math.round(options.fee / 2_000_000) * 2_000_000;
+        if (!controls.free && s.budget < fee) {
+          return "No alcanza el presupuesto para contratar al ojeador.";
+        }
+        if (!controls.free) s.budget -= fee;
+
+        const search: PaidScoutSearch = {
+          id: uid("search"),
+          countryId: country.id,
+          countryName: country.name,
+          nat: country.nat,
+          fee,
+          weeksLeft: 2,
+          positions,
+          profile: options.profile,
+          minAge: clamp(Math.trunc(options.minAge), 15, 38),
+          maxAge: clamp(Math.trunc(options.maxAge), 15, 38),
+          candidateCount,
+          countByPosition: options.countByPosition,
+          candidates: [],
+          season: s.season,
+          week: s.week,
         };
-        s.academy = s.academy.filter((x) => x.id !== youthId);
+        if (controls.instant) {
+          const [completed] = advancePaidScoutSearches(
+            [{ ...search, weeksLeft: 1 }],
+            s.seed + s.week * 997,
+            s.clubId,
+            s.academyLevel,
+            scoutNamesInSave(s),
+          ).searches;
+          if (!completed) return "No se pudo completar la búsqueda.";
+          s.scoutSearches = [...searches, completed];
+          s.news.unshift({
+            id: uid("n"),
+            week: s.week,
+            tone: "good",
+            title: "Informe de ojeador listo",
+            body: `${completed.candidates.length} jugadores encontrados en ${country.name}.`,
+          });
+        } else {
+          s.scoutSearches = [...searches, search];
+          s.news.unshift({
+            id: uid("n"),
+            week: s.week,
+            tone: "neutral",
+            title: `Búsqueda de ojeador en ${country.name}`,
+            body: `${formatMoney(fee)} · informe en dos semanas.`,
+          });
+        }
+        const completedReports = (s.scoutSearches ?? []).filter(
+          (item) => item.weeksLeft === 0,
+        );
+        if (completedReports.length > 5) {
+          const keepIds = new Set(
+            completedReports.slice(-5).map((item) => item.id),
+          );
+          s.scoutSearches = (s.scoutSearches ?? []).filter(
+            (item) => item.weeksLeft > 0 || keepIds.has(item.id),
+          );
+        }
+        set({
+          scoutSearches: s.scoutSearches,
+          budget: s.budget,
+          news: s.news,
+        });
+        return null;
+      },
+      advanceScoutSearchNow: (searchId) => {
+        const s = cloneSave(get());
+        const searches = s.scoutSearches ?? [];
+        const index = searches.findIndex(
+          (search) => search.id === searchId,
+        );
+        const current = searches[index];
+        if (!current) return "No se encontró esa búsqueda.";
+        if (current.weeksLeft === 0) return "El informe ya está listo.";
+        const [completed] = advancePaidScoutSearches(
+          [{ ...current, weeksLeft: 1 }],
+          s.seed + s.week * 997,
+          s.clubId,
+          s.academyLevel,
+          scoutNamesInSave(s),
+        ).searches;
+        if (!completed) return "No se pudo completar la búsqueda.";
+        const updatedSearches = [...searches];
+        updatedSearches[index] = completed;
         s.news.unshift({
           id: uid("n"),
           week: s.week,
           tone: "good",
-          title: `Cantera: ${p.name}`,
-          body: `Sube al primer equipo por ${formatMoney(y.fee)}. GRL ${p.ovr} / POT ${p.pot}.`,
+          title: "Informe de ojeador listo",
+          body: `${completed.candidates.length} jugadores encontrados en ${current.countryName}.`,
         });
+        set({ scoutSearches: updatedSearches, news: s.news });
+        return null;
+      },
+      signScoutedPlayer: (searchId, candidateId) => {
+        const s = cloneSave(get());
+        const searches = s.scoutSearches ?? [];
+        const search = searches.find((item) => item.id === searchId);
+        const candidate = search?.candidates.find(
+          (player) => player.id === candidateId,
+        );
+        if (!search || !candidate) return "Ese jugador ya no está disponible.";
+        const err = registerYouth(s, candidate, "scout");
+        if (err) return err;
+        search.candidates = search.candidates.filter(
+          (player) => player.id !== candidateId,
+        );
+        s.scoutSearches = searches.filter(
+          (item) => item.id !== searchId || item.candidates.length > 0,
+        );
+        set({
+          players: s.players,
+          tactics: s.tactics,
+          scoutSearches: s.scoutSearches,
+          budget: s.budget,
+          news: s.news,
+          tempLineupBackup: null,
+        });
+        return null;
+      },
+      dismissScoutedPlayer: (searchId, candidateId) => {
+        const s = cloneSave(get());
+        const searches = s.scoutSearches ?? [];
+        const search = searches.find((item) => item.id === searchId);
+        if (!search) return;
+        search.candidates = search.candidates.filter(
+          (player) => player.id !== candidateId,
+        );
+        s.scoutSearches = searches.filter(
+          (item) => item.id !== searchId || item.candidates.length > 0,
+        );
+        set({ scoutSearches: s.scoutSearches });
+      },
+      signYouth: (youthId) => {
+        const s = cloneSave(get());
+        const y = s.academy.find((x) => x.id === youthId);
+        if (!y) return "Ya no está en la cantera.";
+        const err = registerYouth(s, y, "academy");
+        if (err) return err;
         set({
           players: s.players,
           academy: s.academy,
@@ -2928,6 +3158,7 @@ export const useGame = create<GameStore>()(
         s.trainingPlans = [];
         s.trainingReports = [];
         s.scouts = [];
+        s.scoutSearches = [];
         s.tempLineupBackup = null;
         s.popups = [];
         const used = new Set(s.players.map((p) => p.name));
