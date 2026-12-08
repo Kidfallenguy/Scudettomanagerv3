@@ -1,10 +1,16 @@
-import { makeYouth } from "./academy";
-import { playerValue, clamp } from "./format";
+import { FREE_AGENT } from "./free-agents";
+import { clamp } from "./format";
 import { Rng } from "./rng";
-import type { PaidScoutSearch, Pos, ScoutProfile, YouthPlayer } from "./types";
+import { askPrice } from "./transfers";
+import type {
+  PaidScoutSearch,
+  Player,
+  Pos,
+  ScoutProfile,
+  ScoutedMarketCandidate,
+} from "./types";
 
 export interface ScoutSearchOptions {
-  countryId: string;
   fee: number;
   positions: Pos[];
   profile: ScoutProfile;
@@ -51,20 +57,25 @@ export function scoutSearchCandidateCount(
   );
 }
 
-function ageForProfile(
+function matchesProfile(
+  player: Player,
   profile: ScoutProfile,
   minAge: number,
   maxAge: number,
-  rng: Rng,
 ) {
-  if (profile === "prospects") return rng.int(15, 21);
-  if (profile === "veterans") return rng.int(28, 38);
-  if (profile === "balanced") return rng.int(18, 30);
-  if (profile === "ageRange") return rng.int(minAge, maxAge);
-  return rng.int(15, 38);
+  if (profile === "prospects") return player.age >= 15 && player.age <= 21;
+  if (profile === "veterans") return player.age >= 28 && player.age <= 38;
+  if (profile === "balanced") return player.age >= 18 && player.age <= 30;
+  if (profile === "ageRange") {
+    return player.age >= minAge && player.age <= maxAge;
+  }
+  return player.age >= 15 && player.age <= 38;
 }
 
-function discountFor(rng: Rng, budgetRatio: number): YouthPlayer["discountPct"] {
+function discountFor(
+  rng: Rng,
+  budgetRatio: number,
+): ScoutedMarketCandidate["discountPct"] {
   if (!rng.chance(0.005 + budgetRatio * 0.02)) return undefined;
   const roll = rng.float();
   if (roll < 0.55) return 10;
@@ -76,79 +87,81 @@ function discountFor(rng: Rng, budgetRatio: number): YouthPlayer["discountPct"] 
 export function generateScoutCandidates(
   search: PaidScoutSearch,
   rng: Rng,
-  clubId: string,
-  academyLevel: number,
-  usedNames: Set<string>,
-): YouthPlayer[] {
+  marketPlayers: Player[],
+  usedIds: Set<string> = new Set(),
+): ScoutedMarketCandidate[] {
   const budgetRatio = clamp((search.fee - 2_000_000) / 98_000_000, 0, 1);
   const positions = search.positions.length ? search.positions : ALL_POSITIONS;
   const distribution = search.countByPosition;
   const requestedPositions = distribution
     ? positions.flatMap((position) =>
-        Array.from(
-          { length: Math.max(0, Math.trunc(distribution[position] ?? 0)) },
-          () => position,
-        ),
+        Array.from({ length: Math.max(0, Math.trunc(distribution[position] ?? 0)) }, () => position),
       )
     : Array.from({ length: search.candidateCount }, () => rng.pick(positions));
 
-  return requestedPositions.map((position, index) => {
-    const age = ageForProfile(search.profile, search.minAge, search.maxAge, rng);
-    const tier = budgetRatio >= 0.67 ? 3 : budgetRatio >= 0.3 ? 2 : 1;
-    const youth = makeYouth(rng, search.nat, usedNames, clubId, academyLevel, {
-      id: `scout-${search.id}-${index + 1}`,
-      pos: position,
-      age,
-      tier,
-    });
-
-    let ovr = clamp(54 + Math.round(budgetRatio * 20) + rng.int(-6, 6), 48, 86);
-    const strongPlayerChance = 0.02 + budgetRatio * 0.38;
-    if (rng.chance(strongPlayerChance)) {
-      ovr = clamp(73 + Math.round(budgetRatio * 11) + rng.int(0, 7), ovr, 92);
-    }
-
-    let pot = clamp(
-      ovr + rng.int(3, 12) + Math.round(budgetRatio * 5),
-      ovr,
-      98,
-    );
-    const potentialChance =
-      search.profile === "prospects"
-        ? 0.03 + budgetRatio * 0.47
-        : search.profile === "veterans"
-          ? 0.01 + budgetRatio * 0.1
-          : 0.015 + budgetRatio * 0.43;
-    if (rng.chance(potentialChance)) {
-      pot = rng.int(Math.max(ovr, 88), 99);
-    }
-    if (search.profile === "veterans") {
-      pot = Math.min(pot, ovr + rng.int(0, 7));
-    }
-
-    youth.age = age;
-    youth.ovr = ovr;
-    youth.pot = clamp(pot, ovr, 99);
-    youth.weeksIn = 0;
-    const discountPct = discountFor(rng, budgetRatio);
-    youth.discountPct = discountPct;
-    const fullPrice = playerValue(youth.ovr, youth.age, youth.pot);
-    youth.fee = Math.max(
-      500_000,
-      Math.round((fullPrice * (100 - (discountPct ?? 0))) / 100),
-    );
-    return youth;
+  const eligible = marketPlayers.filter(
+    (player) =>
+      positions.includes(player.pos) &&
+      matchesProfile(player, search.profile, search.minAge, search.maxAge) &&
+      !usedIds.has(player.id),
+  );
+  const names = new Set<string>();
+  const uniqueEligible = eligible.filter((player) => {
+    const name = player.name.trim().toLocaleLowerCase();
+    if (!name || names.has(name)) return false;
+    names.add(name);
+    return true;
   });
+  const used = new Set(usedIds);
+  const results: ScoutedMarketCandidate[] = [];
+
+  for (const position of requestedPositions) {
+    const options = uniqueEligible.filter(
+      (player) => player.pos === position && !used.has(player.id),
+    );
+    if (options.length === 0) continue;
+
+    const ranked = [...options].sort(
+      (a, b) => a.ovr + a.pot - (b.ovr + b.pot),
+    );
+    const exponent = 0.45 + budgetRatio * 3.5;
+    const weights = ranked.map((_, index) =>
+      Math.pow((index + 1) / ranked.length, exponent),
+    );
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    let roll = rng.float() * totalWeight;
+    let selectedIndex = weights.findIndex((weight) => {
+      roll -= weight;
+      return roll < 0;
+    });
+    if (selectedIndex < 0) selectedIndex = ranked.length - 1;
+
+    const player = ranked[selectedIndex]!;
+    used.add(player.id);
+    const discountPct =
+      player.clubId === FREE_AGENT ? undefined : discountFor(rng, budgetRatio);
+    const standardPrice =
+      player.clubId === FREE_AGENT ? 0 : askPrice(player);
+    results.push({
+      player: { ...player },
+      fee: Math.round(
+        (standardPrice * (100 - (discountPct ?? 0))) / 100,
+      ),
+      ...(discountPct ? { discountPct } : {}),
+    });
+  }
+
+  return results;
 }
 
 export function advancePaidScoutSearches(
   searches: PaidScoutSearch[],
   seed: number,
-  clubId: string,
-  academyLevel: number,
-  usedNames: Set<string>,
+  marketPlayers: Player[],
+  usedIds: Set<string>,
 ): { searches: PaidScoutSearch[]; completed: PaidScoutSearch[] } {
   const completed: PaidScoutSearch[] = [];
+  const reservedIds = new Set(usedIds);
   const updated = searches.map((search) => {
     if (search.weeksLeft <= 0) return search;
     if (search.weeksLeft > 1) {
@@ -156,16 +169,17 @@ export function advancePaidScoutSearches(
     }
 
     const rng = new Rng(seed + search.id.length * 97 + search.week * 31);
+    const candidates = generateScoutCandidates(
+      search,
+      rng,
+      marketPlayers,
+      reservedIds,
+    );
+    for (const candidate of candidates) reservedIds.add(candidate.player.id);
     const result = {
       ...search,
       weeksLeft: 0,
-      candidates: generateScoutCandidates(
-        search,
-        rng,
-        clubId,
-        academyLevel,
-        usedNames,
-      ),
+      candidates,
     };
     completed.push(result);
     return result;

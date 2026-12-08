@@ -17,7 +17,13 @@ import type {
   ScoutSearchOptions,
 } from "./scouting";
 import { createBoard, normalizeBoard } from "./board";
-import { aiTerms, applyTerms, ensureTerms, renewedContract } from "./contracts";
+import {
+  aiTerms,
+  applyTerms,
+  blankTerms,
+  ensureTerms,
+  renewedContract,
+} from "./contracts";
 import { interestedBuyers } from "./ai-market";
 import {
   baseTransferBudget,
@@ -166,6 +172,7 @@ import {
   completeRenewal,
   completeSigning,
   exerciseLoanOption,
+  fullMarket,
   loanFee,
   marketPool,
   recallLoanedPlayer,
@@ -1167,15 +1174,20 @@ function registerYouth(
   return null;
 }
 
-function scoutNamesInSave(save: GameSave) {
+function scoutedMarketIdsInSave(save: GameSave) {
   return new Set([
-    ...save.players.map((player) => player.name),
-    ...save.academy.map((player) => player.name),
-    ...save.freeAgents.map((player) => player.name),
     ...(save.scoutSearches ?? []).flatMap((search) =>
-      search.candidates.map((player) => player.name),
+      search.candidates.flatMap((candidate) =>
+        "player" in candidate ? [candidate.player.id] : [],
+      ),
     ),
   ]);
+}
+
+function scoutCandidateId(
+  candidate: PaidScoutSearch["candidates"][number],
+) {
+  return "player" in candidate ? candidate.player.id : candidate.id;
 }
 
 function cloneRenewalDraft(save: GameSave, playerId: string): GameSave {
@@ -2823,8 +2835,6 @@ export const useGame = create<GameStore>()(
       startPaidScoutSearch: (options, controls = {}) => {
         const s = cloneSave(get());
         const searches = s.scoutSearches ?? [];
-        const country = SCOUT_COUNTRIES.find((item) => item.id === options.countryId);
-        if (!country) return "País no válido.";
         if (
           searches.filter((search) => search.weeksLeft > 0).length >=
           MAX_SCOUTS
@@ -2875,9 +2885,9 @@ export const useGame = create<GameStore>()(
 
         const search: PaidScoutSearch = {
           id: uid("search"),
-          countryId: country.id,
-          countryName: country.name,
-          nat: country.nat,
+          countryId: "market",
+          countryName: "Mercado",
+          nat: "INT",
           fee,
           weeksLeft: 2,
           positions,
@@ -2894,9 +2904,8 @@ export const useGame = create<GameStore>()(
           const [completed] = advancePaidScoutSearches(
             [{ ...search, weeksLeft: 1 }],
             s.seed + s.week * 997,
-            s.clubId,
-            s.academyLevel,
-            scoutNamesInSave(s),
+            fullMarket(s),
+            scoutedMarketIdsInSave(s),
           ).searches;
           if (!completed) return "No se pudo completar la búsqueda.";
           s.scoutSearches = [...searches, completed];
@@ -2905,7 +2914,7 @@ export const useGame = create<GameStore>()(
             week: s.week,
             tone: "good",
             title: "Informe de ojeador listo",
-            body: `${completed.candidates.length} jugadores encontrados en ${country.name}.`,
+            body: `${completed.candidates.length} jugadores encontrados en el mercado.`,
           });
         } else {
           s.scoutSearches = [...searches, search];
@@ -2913,7 +2922,7 @@ export const useGame = create<GameStore>()(
             id: uid("n"),
             week: s.week,
             tone: "neutral",
-            title: `Búsqueda de ojeador en ${country.name}`,
+            title: "Búsqueda de ojeador en el mercado",
             body: `${formatMoney(fee)} · informe en dos semanas.`,
           });
         }
@@ -2947,9 +2956,8 @@ export const useGame = create<GameStore>()(
         const [completed] = advancePaidScoutSearches(
           [{ ...current, weeksLeft: 1 }],
           s.seed + s.week * 997,
-          s.clubId,
-          s.academyLevel,
-          scoutNamesInSave(s),
+          fullMarket(s),
+          scoutedMarketIdsInSave(s),
         ).searches;
         if (!completed) return "No se pudo completar la búsqueda.";
         const updatedSearches = [...searches];
@@ -2969,13 +2977,40 @@ export const useGame = create<GameStore>()(
         const searches = s.scoutSearches ?? [];
         const search = searches.find((item) => item.id === searchId);
         const candidate = search?.candidates.find(
-          (player) => player.id === candidateId,
+          (player) => scoutCandidateId(player) === candidateId,
         );
         if (!search || !candidate) return "Ese jugador ya no está disponible.";
-        const err = registerYouth(s, candidate, "scout");
-        if (err) return err;
+        if ("player" in candidate) {
+          const marketPlayer = fullMarket(s).find(
+            (player) => player.id === candidate.player.id,
+          );
+          if (!marketPlayer) return "Ese jugador ya no está disponible en el mercado.";
+          const err = completeSigning(
+            s,
+            marketPlayer.id,
+            blankTerms(candidate.player),
+            false,
+            candidate.fee,
+          );
+          if (err) return err;
+          const signed = s.players.find(
+            (player) => player.id === marketPlayer.id && player.clubId === s.clubId,
+          );
+          if (signed) {
+            const squad = s.players.filter((player) => player.clubId === s.clubId);
+            const placed = placeNewcomer(s.tactics, squad, signed);
+            s.tactics = {
+              ...s.tactics,
+              lineup: placed.lineup,
+              bench: placed.bench,
+            };
+          }
+        } else {
+          const err = registerYouth(s, candidate, "scout");
+          if (err) return err;
+        }
         search.candidates = search.candidates.filter(
-          (player) => player.id !== candidateId,
+          (player) => scoutCandidateId(player) !== candidateId,
         );
         s.scoutSearches = searches.filter(
           (item) => item.id !== searchId || item.candidates.length > 0,
@@ -2983,9 +3018,14 @@ export const useGame = create<GameStore>()(
         set({
           players: s.players,
           tactics: s.tactics,
+          freeAgents: s.freeAgents,
           scoutSearches: s.scoutSearches,
           budget: s.budget,
           news: s.news,
+          popups: s.popups,
+          offers: s.offers,
+          clubFinance: s.clubFinance,
+          transferLog: s.transferLog,
           tempLineupBackup: null,
         });
         return null;
@@ -2996,7 +3036,7 @@ export const useGame = create<GameStore>()(
         const search = searches.find((item) => item.id === searchId);
         if (!search) return;
         search.candidates = search.candidates.filter(
-          (player) => player.id !== candidateId,
+          (player) => scoutCandidateId(player) !== candidateId,
         );
         s.scoutSearches = searches.filter(
           (item) => item.id !== searchId || item.candidates.length > 0,

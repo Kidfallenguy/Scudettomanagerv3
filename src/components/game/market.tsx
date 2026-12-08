@@ -11,6 +11,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ClubCrest } from "@/components/game/crest";
 import { PlayerPortrait } from "@/components/game/player-portrait";
+import { ScoutSearchPanel } from "@/components/game/academy";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { Negotiation } from "@/components/game/negotiation";
@@ -61,7 +62,7 @@ const POSITIONS: Pos[] = [
   "LW",
   "ST",
 ];
-type Tab = "buy" | "offers" | "loans" | "listed" | "contracts" | "history" | "watchlist";
+type Tab = "buy" | "offers" | "loans" | "listed" | "contracts" | "history" | "watchlist" | "scouting";
 type Scope = "all" | "free" | "listed";
 type ClauseFilter = "all" | "with" | "none" | "payable";
 type PhotoFilter = "all" | "with" | "without";
@@ -562,6 +563,7 @@ export function Market() {
             ["contracts", "Contratos"],
             ["history", "Historial"],
             ["watchlist", "Seguimiento"],
+            ["scouting", "Ojeador"],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -584,6 +586,8 @@ export function Market() {
           </Button>
         ))}
       </div>
+
+      {tab === "scouting" ? <ScoutSearchPanel /> : null}
 
       {tab === "offers" ? (
         <ul className="overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-border)]">

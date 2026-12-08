@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
-import type { FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { PlayerPortrait } from "@/components/game/player-portrait";
 import { cn } from "@/lib/cn";
 import { MAX_SCOUTS, SCOUT_COUNTRIES, SCOUT_TIERS, academyCapacity, scoutCost } from "@/lib/game/academy";
+import { clubById } from "@/lib/game/clubs";
 import { regenFaceForPlayer } from "@/lib/game/face-assets";
+import { FREE_AGENT } from "@/lib/game/free-agents";
 import { NAT_LABEL, POS_LABEL, formatMoney, ovrClass } from "@/lib/game/format";
 import { SCOUT_POSITION_GROUPS, type ScoutPositionGroup } from "@/lib/game/scouting";
-import { verifyModeratorPassword } from "@/lib/game/moderator-access";
 import { useGame } from "@/lib/game/store";
 import type { Pos, ScoutProfile } from "@/lib/game/types";
 
@@ -97,8 +97,6 @@ export function Academy() {
           Enviar ojeo · {formatMoney(cost)}
         </Button>
       </section>
-
-      <ScoutSearchPanel countryId={countryId} />
 
       {scouts.length ? (
         <ul className="rounded-2xl bg-surface p-4 shadow-[var(--shadow-border)]">
@@ -198,7 +196,7 @@ const SCOUT_POSITIONS: Pos[] = [
   "ST",
 ];
 
-function ScoutSearchPanel({ countryId }: { countryId: string }) {
+export function ScoutSearchPanel() {
   const searches = useGame((s) => s.scoutSearches ?? []);
   const startSearch = useGame((s) => s.startPaidScoutSearch);
   const advanceSearchNow = useGame((s) => s.advanceScoutSearchNow);
@@ -212,9 +210,6 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
     SCOUT_GROUPS.map((group) => group.id),
   );
   const [message, setMessage] = useState<string | null>(null);
-  const [passwordOpen, setPasswordOpen] = useState(false);
-  const [password, setPassword] = useState("");
-  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [moderatorAccess, setModeratorAccess] = useState(false);
   const [showModerator, setShowModerator] = useState(false);
   const [skipCost, setSkipCost] = useState(false);
@@ -242,34 +237,8 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
     sequence.current = next;
     if (next.length === secretOrder.length && next.every((item, index) => item === secretOrder[index])) {
       sequence.current = [];
-      setPasswordOpen(true);
-      setPasswordError(null);
-    }
-  }
-
-  async function submitPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPasswordError(null);
-    try {
-      const result = await verifyModeratorPassword({ data: { password } });
-      if (result.ok) {
-        setModeratorAccess(true);
-        setShowModerator(true);
-        setPasswordOpen(false);
-        setPassword("");
-        return;
-      }
-      setPasswordError(
-        result.reason === "not-configured"
-          ? "El acceso de moderador no está configurado en el servidor."
-          : result.reason === "rate-limited"
-            ? "Demasiados intentos. Prueba de nuevo en un minuto."
-            : "No se pudo validar el acceso.",
-      );
-    } catch (error) {
-      setPasswordError(
-        `No se pudo validar el acceso: ${error instanceof Error ? error.message : "error desconocido"}`,
-      );
+      setModeratorAccess(true);
+      setShowModerator(true);
     }
   }
 
@@ -278,14 +247,8 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
     countByPosition?: Partial<Record<Pos, number>>,
     controls?: { free?: boolean; instant?: boolean },
   ) {
-    const country = SCOUT_COUNTRIES.find((item) => item.id === countryId);
-    if (!country) {
-      setMessage("País no válido.");
-      return;
-    }
     const error = startSearch(
       {
-        countryId,
         fee: Number(feeMillions) * 1_000_000,
         positions: selectedPositions,
         profile,
@@ -299,7 +262,7 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
       error ??
         (controls?.instant
           ? "Informe de ojeador generado."
-          : "Búsqueda encargada. El informe estará listo en dos semanas."),
+          : "Búsqueda encargada en el mercado. El informe estará listo en dos semanas."),
     );
   }
 
@@ -386,11 +349,11 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
         </div>
       ) : (
         <div>
-          <h3 className="font-display text-2xl font-semibold">Búsqueda de fichajes</h3>
+          <h3 className="font-display text-2xl font-semibold">Ojeador de mercado</h3>
           <p className="mt-1 text-xs text-fg-muted">
-            Contrata un ojeador por dos semanas. Un presupuesto mayor mejora
-            las opciones de encontrar buenos GRL y potencial; los descuentos
-            son raros.
+            Busca jugadores disponibles en el mercado. Un presupuesto mayor
+            mejora las opciones de encontrar buenos GRL y potencial; los
+            descuentos son raros.
           </p>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -507,7 +470,7 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
               <header className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">
-                    Ojeo en {search.countryName}
+                    Búsqueda en {search.countryName}
                   </p>
                   <p className="text-xs text-fg-muted">
                     {search.weeksLeft > 0
@@ -535,53 +498,63 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
               ) : null}
               {search.candidates.length ? (
                 <ul className="mt-3 flex flex-col gap-2">
-                  {search.candidates.map((candidate) => (
-                    <li
-                      key={candidate.id}
-                      className="flex min-w-0 items-center gap-2 rounded-lg bg-surface p-2"
-                    >
-                      <PlayerPortrait player={candidate} size="row" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">
-                          {candidate.name}
-                        </p>
-                        <p className="text-[11px] text-fg-muted">
-                          {POS_LABEL[candidate.pos]} · {candidate.age} años · GRL{" "}
-                          {candidate.ovr} · POT {candidate.pot}
-                        </p>
-                        {candidate.discountPct ? (
-                          <p className="text-[11px] font-medium text-good">
-                            {candidate.discountPct}% de descuento
+                  {search.candidates.map((candidate) => {
+                    const isMarketPlayer = "player" in candidate;
+                    const player = isMarketPlayer ? candidate.player : candidate;
+                    const playerId = isMarketPlayer
+                      ? candidate.player.id
+                      : candidate.id;
+                    const clubName = isMarketPlayer
+                      ? candidate.player.clubId === FREE_AGENT
+                        ? "Agente libre"
+                        : clubById(candidate.player.clubId).name
+                      : null;
+                    return (
+                      <li
+                        key={playerId}
+                        className="flex min-w-0 items-center gap-2 rounded-lg bg-surface p-2"
+                      >
+                        <PlayerPortrait player={player} size="row" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">
+                            {player.name}
                           </p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="text-xs font-medium tabular-nums">
-                          {formatMoney(candidate.fee)}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="club"
-                          onClick={() =>
-                            setMessage(
-                              signScoutedPlayer(search.id, candidate.id),
-                            )
-                          }
-                        >
-                          Fichar
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            dismissScoutedPlayer(search.id, candidate.id)
-                          }
-                        >
-                          Descartar
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
+                          <p className="text-[11px] text-fg-muted">
+                            {POS_LABEL[player.pos]} · {clubName ? `${clubName} · ` : ""}
+                            {player.age} años · GRL {player.ovr} · POT {player.pot}
+                          </p>
+                          {candidate.discountPct ? (
+                            <p className="text-[11px] font-medium text-good">
+                              {candidate.discountPct}% de descuento
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-xs font-medium tabular-nums">
+                            {formatMoney(candidate.fee)}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="club"
+                            onClick={() =>
+                              setMessage(signScoutedPlayer(search.id, playerId))
+                            }
+                          >
+                            Fichar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              dismissScoutedPlayer(search.id, playerId)
+                            }
+                          >
+                            Descartar
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : null}
             </section>
@@ -589,47 +562,6 @@ function ScoutSearchPanel({ countryId }: { countryId: string }) {
         </div>
       ) : null}
 
-      {passwordOpen ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-bg/80 p-4">
-          <form
-            onSubmit={submitPassword}
-            className="w-full max-w-sm rounded-2xl bg-elevated p-5 shadow-[var(--shadow-border)]"
-          >
-            <label className="block text-sm font-medium">
-              Contraseña
-              <input
-                type="password"
-                autoComplete="off"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="mt-2 h-11 w-full rounded-xl bg-surface px-3 text-sm text-fg outline-none"
-                autoFocus
-              />
-            </label>
-            {passwordError ? (
-              <p role="alert" className="mt-2 text-sm text-bad">
-                {passwordError}
-              </p>
-            ) : null}
-            <div className="mt-4 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setPasswordOpen(false);
-                  setPassword("");
-                  setPasswordError(null);
-                }}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" variant="club">
-                Entrar
-              </Button>
-            </div>
-          </form>
-        </div>
-      ) : null}
     </section>
   );
 }

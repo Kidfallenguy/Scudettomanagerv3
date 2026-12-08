@@ -44,7 +44,7 @@ import {
   unavailableGames,
   unavailableReason,
 } from "./tactics";
-import { processMarketWeek } from "./transfers";
+import { fullMarket, processMarketWeek } from "./transfers";
 import { processPlayerMatch } from "./player-relations";
 import {
   NATIONAL_TEAM_BY_ID,
@@ -717,20 +717,18 @@ export function simSlot(
       body: `${y.nat} · ${y.pos} · GRL ${y.ovr} / POT ${y.pot}. Ficha de ${formatMoney(y.fee)}.`,
     });
   }
-  const searchNames = new Set([
-    ...save.players.map((player) => player.name),
-    ...save.academy.map((player) => player.name),
-    ...save.freeAgents.map((player) => player.name),
+  const searchPlayerIds = new Set([
     ...(save.scoutSearches ?? []).flatMap((search) =>
-      search.candidates.map((player) => player.name),
+      search.candidates.flatMap((candidate) =>
+        "player" in candidate ? [candidate.player.id] : [],
+      ),
     ),
   ]);
   const searchProgress = advancePaidScoutSearches(
     save.scoutSearches ?? [],
     save.seed + save.week * 997,
-    save.clubId,
-    save.academyLevel,
-    searchNames,
+    fullMarket(save),
+    searchPlayerIds,
   );
   save.scoutSearches = searchProgress.searches;
   for (const search of searchProgress.completed) {
@@ -739,7 +737,7 @@ export function simSlot(
       week: save.week,
       tone: "good",
       title: "Informe de ojeador listo",
-      body: `${search.candidates.length} jugadores encontrados en ${search.countryName}.`,
+      body: `${search.candidates.length} jugadores encontrados en el mercado.`,
     });
   }
 

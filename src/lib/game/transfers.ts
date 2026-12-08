@@ -409,6 +409,7 @@ export function completeSigning(
   playerId: string,
   terms: ContractTerms,
   payClause: boolean,
+  quotedFee?: number,
 ): string | null {
   const found = findMarketPlayer(save, playerId);
   if (!found) return "Jugador no encontrado.";
@@ -424,7 +425,10 @@ export function completeSigning(
   if (!hasSquadRoom(save.players, save.clubId)) return SQUAD_FULL_MSG;
   if (payClause && !clauseOf(p)) return "Este jugador no tiene cláusula.";
 
-  const fee = transferFee(p, free, payClause, terms.sellOnPct);
+  if (quotedFee !== undefined && (!Number.isFinite(quotedFee) || quotedFee < 0)) {
+    return "El precio acordado no es válido.";
+  }
+  const fee = quotedFee ?? transferFee(p, free, payClause, terms.sellOnPct);
   if (save.budget < fee + terms.signingBonus) return "No hay presupuesto para este fichaje.";
 
   ensurePos(p); // el fichado siempre entra con posición válida

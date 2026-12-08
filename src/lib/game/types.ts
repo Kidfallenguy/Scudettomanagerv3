@@ -789,6 +789,14 @@ export interface YouthPlayer {
   fee: number;
 }
 
+export interface ScoutedMarketCandidate {
+  player: Player;
+  fee: number;
+  discountPct?: 10 | 20 | 30 | 40;
+}
+
+export type ScoutReportCandidate = YouthPlayer | ScoutedMarketCandidate;
+
 export interface ScoutMission {
   id: string;
   countryId: string;
@@ -820,7 +828,7 @@ export interface PaidScoutSearch {
   maxAge: number;
   candidateCount: number;
   countByPosition?: Partial<Record<Pos, number>>;
-  candidates: YouthPlayer[];
+  candidates: ScoutReportCandidate[];
   season: number;
   week: number;
 }

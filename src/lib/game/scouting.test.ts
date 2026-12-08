@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { playerValue } from "./format";
 import { Rng } from "./rng";
 import {
   advancePaidScoutSearches,
@@ -8,14 +7,17 @@ import {
 } from "./scouting";
 import { useGame } from "./store";
 import type { PaidScoutSearch } from "./types";
+import { askPrice, fullMarket } from "./transfers";
 import { createCareer } from "./world";
+
+const POSITIONS = ["GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
 
 function search(overrides: Partial<PaidScoutSearch> = {}): PaidScoutSearch {
   return {
     id: "test-search",
-    countryId: "arg",
-    countryName: "Argentina",
-    nat: "ARG",
+    countryId: "market",
+    countryName: "Mercado",
+    nat: "INT",
     fee: 20_000_000,
     weeksLeft: 2,
     positions: ["CM"],
@@ -31,42 +33,50 @@ function search(overrides: Partial<PaidScoutSearch> = {}): PaidScoutSearch {
 }
 
 test("paid scouting produces ten candidates restricted to the requested positions", () => {
+  const market = fullMarket(createCareer("int", 43));
   const candidates = generateScoutCandidates(
     search({ positions: ["GK", "ST"] }),
     new Rng(43),
-    "int",
-    1,
-    new Set(),
+    market,
   );
   assert.equal(candidates.length, 10);
-  assert.ok(candidates.every((candidate) => ["GK", "ST"].includes(candidate.pos)));
-  assert.ok(candidates.every((candidate) => candidate.portraitUrl));
+  assert.ok(candidates.every((candidate) => ["GK", "ST"].includes(candidate.player.pos)));
+  assert.ok(candidates.every((candidate) => market.some((player) => player.id === candidate.player.id)));
+  assert.equal(new Set(candidates.map((candidate) => candidate.player.name.toLowerCase())).size, candidates.length);
 });
 
-test("a larger scouting budget improves the generated ability and potential", () => {
+test("a larger scouting budget prioritizes stronger players already in the market", () => {
+  const market = fullMarket(createCareer("int", 82));
   const makeBatch = (fee: number, seed: number) =>
     generateScoutCandidates(
-      search({ fee, candidateCount: 160 }),
+      search({
+        fee,
+        candidateCount: 160,
+        positions: [...POSITIONS],
+        profile: "unspecified",
+      }),
       new Rng(seed),
-      "int",
-      1,
-      new Set(),
+      market,
     );
   const low = makeBatch(2_000_000, 82);
   const high = makeBatch(100_000_000, 82);
   const mean = (values: number[]) =>
     values.reduce((total, value) => total + value, 0) / values.length;
-  assert.ok(mean(high.map((candidate) => candidate.ovr)) > mean(low.map((candidate) => candidate.ovr)));
-  assert.ok(mean(high.map((candidate) => candidate.pot)) > mean(low.map((candidate) => candidate.pot)));
+  assert.ok(mean(high.map((candidate) => candidate.player.ovr)) > mean(low.map((candidate) => candidate.player.ovr)));
+  assert.ok(mean(high.map((candidate) => candidate.player.pot)) > mean(low.map((candidate) => candidate.player.pot)));
 });
 
 test("scouted discounts are uncommon and reduce the candidate's price", () => {
+  const market = fullMarket(createCareer("int", 251));
   const candidates = generateScoutCandidates(
-    search({ fee: 100_000_000, candidateCount: 1_000 }),
+    search({
+      fee: 100_000_000,
+      candidateCount: 1_000,
+      positions: [...POSITIONS],
+      profile: "unspecified",
+    }),
     new Rng(251),
-    "int",
-    1,
-    new Set(),
+    market,
   );
   const discounted = candidates.filter((candidate) => candidate.discountPct);
   assert.ok(discounted.length > 0);
@@ -75,7 +85,7 @@ test("scouted discounts are uncommon and reduce the candidate's price", () => {
     assert.equal(
       candidate.fee,
       Math.round(
-        (playerValue(candidate.ovr, candidate.age, candidate.pot) *
+        (askPrice(candidate.player) *
           (100 - candidate.discountPct!)) /
           100,
       ),
@@ -84,25 +94,31 @@ test("scouted discounts are uncommon and reduce the candidate's price", () => {
 });
 
 test("a paid scout report resolves after two weekly advances", () => {
+  const market = fullMarket(createCareer("int", 17));
   const first = advancePaidScoutSearches(
-    [search()],
+    [search({ id: "search-one" }), search({ id: "search-two" })],
     1,
-    "int",
-    1,
+    market,
     new Set(),
   );
-  assert.equal(first.searches[0]?.weeksLeft, 1);
+  assert.ok(first.searches.every((item) => item.weeksLeft === 1));
   assert.equal(first.completed.length, 0);
 
   const second = advancePaidScoutSearches(
     first.searches,
     2,
-    "int",
-    1,
+    market,
     new Set(),
   );
-  assert.equal(second.searches[0]?.weeksLeft, 0);
-  assert.equal(second.completed[0]?.candidates.length, 10);
+  assert.ok(second.searches.every((item) => item.weeksLeft === 0));
+  assert.equal(second.completed.length, 2);
+  assert.ok(second.completed.every((item) => item.candidates.length === 10));
+  const foundIds = second.completed.flatMap((item) =>
+    item.candidates.flatMap((candidate) =>
+      "player" in candidate ? [candidate.player.id] : [],
+    ),
+  );
+  assert.equal(new Set(foundIds).size, foundIds.length);
 });
 
 test("the scout offer is paid once and signing a reported player updates the career", () => {
@@ -113,7 +129,6 @@ test("the scout offer is paid once and signing a reported player updates the car
   const initialBudget = useGame.getState().budget;
   assert.equal(
     useGame.getState().startPaidScoutSearch({
-      countryId: "arg",
       fee: 20_000_000,
       positions: ["CM"],
       profile: "balanced",
@@ -131,16 +146,24 @@ test("the scout offer is paid once and signing a reported player updates the car
     (item) => item.id === activeSearch.id,
   )!;
   const candidate = report.candidates[0]!;
+  assert.ok("player" in candidate);
+  if (!("player" in candidate)) return;
   const budgetBeforeSigning = useGame.getState().budget;
   assert.equal(
-    useGame.getState().signScoutedPlayer(report.id, candidate.id),
+    useGame.getState().signScoutedPlayer(report.id, candidate.player.id),
     null,
   );
   assert.equal(useGame.getState().budget, budgetBeforeSigning - candidate.fee);
-  assert.ok(useGame.getState().players.some((player) => player.name === candidate.name));
+  assert.ok(
+    useGame.getState().players.some(
+      (player) => player.id === candidate.player.id && player.clubId === "int",
+    ),
+  );
   assert.equal(
     useGame.getState().scoutSearches!.some((item) =>
-      item.candidates.some((player) => player.id === candidate.id),
+      item.candidates.some(
+        (player) => "player" in player && player.player.id === candidate.player.id,
+      ),
     ),
     false,
   );
