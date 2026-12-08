@@ -125,6 +125,7 @@ export function Squad() {
   const [filters, setFilters] = useState(EMPTY_SQUAD_FILTERS);
   const [selected, setSelected] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [loanActionError, setLoanActionError] = useState<string | null>(null);
   const [saleMoment, setSaleMoment] = useState<{
     transfer: TransferRecord;
     player: Player;
@@ -428,12 +429,15 @@ export function Squad() {
             if (!current || purchaseOptionFee === null) return;
             const player = current;
             const err = exerciseLoanOption(player.id);
-            setMsg(err ?? `${player.name} ya es propiedad del club.`);
-            if (!err) {
-              playGameSound("sign");
-              setLoanPurchaseMoment({ player, fee: purchaseOptionFee });
-              setSelected(null);
+            if (err) {
+              setMsg(null);
+              setLoanActionError(err);
+              return;
             }
+            setMsg(`${player.name} ya es propiedad del club.`);
+            playGameSound("sign");
+            setLoanPurchaseMoment({ player, fee: purchaseOptionFee });
+            setSelected(null);
           }}
           onLoan={() => {
             if (current.listedForLoan) {
@@ -531,6 +535,35 @@ export function Squad() {
         />
       ) : null}
       {msg ? <p className="text-sm text-fg-muted">{msg}</p> : null}
+      {loanActionError ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="loan-action-error-title"
+          onClick={() => setLoanActionError(null)}
+        >
+          <section
+            className="w-full max-w-sm rounded-2xl bg-elevated p-5 shadow-[var(--shadow-border)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <Banknote className="mt-1 size-5 shrink-0 text-bad" />
+              <div className="min-w-0">
+                <h2 id="loan-action-error-title" className="font-display text-xl font-semibold">
+                  No se pudo ejercer la opción
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                  {loanActionError}
+                </p>
+              </div>
+            </div>
+            <Button className="mt-5 w-full" variant="outline" onClick={() => setLoanActionError(null)}>
+              Entendido
+            </Button>
+          </section>
+        </div>
+      ) : null}
       {loanPurchaseMoment ? (
         <div
           className="signing-celebration"
@@ -1002,7 +1035,6 @@ function PlayerSheet({
             </p>
             <Button
               variant="club"
-              disabled={budget < purchaseOptionFee}
               onClick={onBuyLoanOption}
             >
               Fichar por {formatMoney(purchaseOptionFee)}
@@ -1012,7 +1044,7 @@ function PlayerSheet({
             ) : null}
           </div>
         ) : null}
-        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {attrs.map(([k, v]) => (
             <div
               key={k}

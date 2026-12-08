@@ -29,7 +29,7 @@ import { nextUserContext } from "@/lib/game/selectors";
 import { clubQuality } from "@/lib/game/sim";
 import { useGame } from "@/lib/game/store";
 import { FORMATIONS, unavailableReason } from "@/lib/game/tactics";
-import { lineupProblems } from "@/lib/game/tick";
+import { lineupPositionProblems, lineupProblems } from "@/lib/game/tick";
 import { stadiumFor } from "@/lib/game/stadium";
 import { playGameSound, unlockGameAudio } from "@/lib/game/sound";
 import { TrophyIllustration } from "@/components/game/trophy-illustration";
@@ -111,11 +111,12 @@ export function MatchPreview() {
         10,
     ) / 10;
   const problems = lineupProblems(save);
+  const positionProblems = lineupPositionProblems(save);
 
   // Con bajas en el once no se juega: se muestra el cartel con las opciones.
   const play = (watch: boolean) => {
     if (busy) return;
-    if (problems.length) {
+    if (problems.length || positionProblems.length) {
       setShowAlert(true);
       return;
     }
@@ -170,6 +171,11 @@ export function MatchPreview() {
           </p>
         ) : null}
         <div className="flex flex-col gap-2">
+          {positionProblems.length ? (
+            <p role="alert" className="rounded-xl bg-bad/10 px-3 py-2 text-center text-sm text-bad">
+              Hay {positionProblems.length} jugador{positionProblems.length === 1 ? "" : "es"} fuera de su posición. Corrige el once antes de jugar.
+            </p>
+          ) : null}
           {subNote ? (
             <p className="text-center text-xs text-fg-muted">{subNote}</p>
           ) : null}

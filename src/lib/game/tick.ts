@@ -33,6 +33,8 @@ import { shouldUseDetailedSimulation, simulateQuickMatch } from "./simulation";
 import { syncStats } from "./stats";
 import { advanceTraining, daysBetween } from "./training";
 import {
+  canPlaySlot,
+  FORMATIONS,
   pickXi,
   dropFromLineup,
   isUnavailable,
@@ -168,6 +170,17 @@ export function lineupProblems(save: GameSave): Player[] {
   return save.tactics.lineup
     .map((id) => save.players.find((p) => p.id === id))
     .filter((p): p is Player => p !== undefined && isUnavailable(p));
+}
+
+export function lineupPositionProblems(save: GameSave) {
+  const slots = FORMATIONS[save.tactics.formation].slots;
+  return save.tactics.lineup.flatMap((id, index) => {
+    const player = save.players.find((candidate) => candidate.id === id);
+    const slot = slots[index];
+    return player && slot && !canPlaySlot(player.pos, slot.pos)
+      ? [{ player, slot }]
+      : [];
+  });
 }
 
 /** Jugadores del once que no pueden jugar, con el motivo (para el cartel y la alineación). */

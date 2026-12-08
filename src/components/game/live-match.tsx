@@ -203,6 +203,7 @@ function LiveMatchInner({ fixture }: { fixture: Fixture }) {
       }
     >
       <header className="border-b border-border px-4 py-4">
+        <div className="mx-auto mb-2 h-9 max-w-5xl" />
         <div className="mx-auto flex max-w-5xl items-center gap-3">
           <div className="flex w-20 flex-col items-center gap-1">
             <ClubCrest club={home} size={40} />
@@ -242,6 +243,27 @@ function LiveMatchInner({ fixture }: { fixture: Fixture }) {
           </div>
         </div>
       </header>
+
+      {phase !== "finished" ? (
+        <div className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-[60]">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setSubmitted(true);
+              finishLiveMatch(engine.finishImmediately(
+                phase === "situation"
+                  ? situation ?? undefined
+                  : phase === "outcome"
+                    ? outcome?.followUp
+                    : undefined,
+              ));
+            }}
+          >
+            Terminar partido
+          </Button>
+        </div>
+      ) : null}
 
       <div className="mx-auto w-full max-w-5xl px-4 pt-4">
         <LivePitch

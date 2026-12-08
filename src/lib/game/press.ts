@@ -320,7 +320,10 @@ export function createPressConference(
   result: MatchResult,
   matchDate: { season: number; week: number } = { season: save.season, week: save.week },
 ): PressConference | null {
-  const frequency: PressFrequency = save.pressFrequency === "important" || save.pressFrequency === "off" ? save.pressFrequency : "every";
+  const frequency: PressFrequency =
+    save.pressFrequency === "every" || save.pressFrequency === "off"
+      ? save.pressFrequency
+      : "important";
   if (frequency === "off") return null;
   const fixture = save.fixtures.find((item) => item.id === result.fixtureId);
   if (!fixture) return null;
@@ -569,7 +572,7 @@ export function normalizePressConference(value: unknown): PressConference | null
 }
 
 export function normalizePressFrequency(value: unknown): PressFrequency {
-  return value === "important" || value === "off" ? value : "every";
+  return value === "every" ? "every" : value === "off" ? "off" : "important";
 }
 
 export function normalizePressHistory(value: unknown): PressConference[] {

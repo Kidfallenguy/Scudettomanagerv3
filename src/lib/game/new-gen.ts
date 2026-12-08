@@ -102,9 +102,7 @@ export function addNewGen11(players: Player[], rng: Rng, usedNames: Set<string>)
     player.age = seed.age;
     player.nat = seed.nat;
     player.pot = normalizePotential(seed.ovr, seed.pot);
-    const faceUrl = seed.faceAssetName
-      ? realPlayerFace(seed.faceAssetName)
-      : null;
+    const faceUrl = realPlayerFace(seed.faceAssetName ?? seed.name);
     if (faceUrl) player.portraitUrl = faceUrl;
     player.seasonStartOvr = seed.ovr;
     player.value = playerValue(player.ovr, player.age, player.pot);

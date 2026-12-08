@@ -470,9 +470,6 @@ export function pickXi(squad: Player[], formation: FormationId): string[] {
   const ids: Array<string | null> = slots.map(() => null);
 
   fillPass(slots, available, used, ids, 100);
-  fillPass(slots, available, used, ids, 20);
-  fillPass(slots, available, used, ids, -30);
-  fillPass(slots, available, used, ids, -200);
 
   return ids.filter((id): id is string => Boolean(id));
 }

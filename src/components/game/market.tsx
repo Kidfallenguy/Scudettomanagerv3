@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Banknote,
+  Bookmark,
   Check,
   Sparkles,
   X,
@@ -60,7 +61,7 @@ const POSITIONS: Pos[] = [
   "LW",
   "ST",
 ];
-type Tab = "buy" | "offers" | "loans" | "listed" | "contracts" | "history";
+type Tab = "buy" | "offers" | "loans" | "listed" | "contracts" | "history" | "watchlist";
 type Scope = "all" | "free" | "listed";
 type ClauseFilter = "all" | "with" | "none" | "payable";
 type PhotoFilter = "all" | "with" | "without";
@@ -237,12 +238,14 @@ export function Market() {
       freeAgents: s.freeAgents,
       budget: s.budget,
       offers: s.offers,
+      watchlist: s.watchlist,
       transferLog: s.transferLog,
       season: s.season,
     })),
   );
   const { clubId, budget } = save;
   const takeOnLoan = useGame((s) => s.takeOnLoan);
+  const toggleWatchlist = useGame((s) => s.toggleWatchlist);
   const acceptIncoming = useGame((s) => s.acceptIncoming);
   const rejectIncoming = useGame((s) => s.rejectIncoming);
   const toggleListed = useGame((s) => s.toggleListed);
@@ -274,6 +277,10 @@ export function Market() {
     player: Player;
     required: number;
     available: number;
+  } | null>(null);
+  const [transactionAlert, setTransactionAlert] = useState<{
+    title: string;
+    message: string;
   } | null>(null);
   const setF = <K extends keyof Filters>(k: K, v: Filters[K]) =>
     setFilters((f) => ({ ...f, [k]: v }));
@@ -308,14 +315,18 @@ export function Market() {
 
   const source = useMemo(
     () => {
-      if (marketMoment || budgetAlert || (tab !== "buy" && tab !== "loans")) {
+      if (marketMoment || budgetAlert || (tab !== "buy" && tab !== "loans" && tab !== "watchlist")) {
         return [];
+      }
+      if (tab === "watchlist") {
+        const watched = new Set(save.watchlist ?? []);
+        return [...save.players, ...save.freeAgents].filter((player) => watched.has(player.id));
       }
       return tab === "loans"
         ? loanMarketFromPlayers(save.players, clubId)
         : fullMarketFromLists(save.players, save.freeAgents, clubId);
     },
-    [save.players, save.freeAgents, clubId, tab, marketMoment, budgetAlert],
+    [save.players, save.freeAgents, save.watchlist, clubId, tab, marketMoment, budgetAlert],
   );
 
   const natOptions = useMemo(() => {
@@ -353,6 +364,12 @@ export function Market() {
       (a, b) => (value(a) - value(b)) * sign || b.ovr - a.ovr,
     );
   }, [source, filters.sort, filters.dir]);
+  const watchlistRows = useMemo(() => {
+    const query = deferredQ.trim().toLowerCase();
+    return sortedSource.filter(
+      (player) => !query || marketSearchText(player).includes(query),
+    );
+  }, [sortedSource, deferredQ]);
 
   const payableBudget = filters.clause === "payable" ? budget : null;
   const rows = useMemo(() => {
@@ -462,20 +479,30 @@ export function Market() {
   const completeLoanSigning = (optionFee?: number) => {
     if (!current) return;
     const err = takeOnLoan(current.id, loanYears, optionFee);
-    setMsg(err ?? `${current.name} llega a cesión.`);
-    if (!err) {
-      playGameSound("sign");
-      setMarketMoment({
-        kind: "loan",
-        player: current,
-        destination: clubId,
-        fee: loanFee(current, loanYears),
-        loanSeasons: loanYears,
-        optionFee,
+    if (err) {
+      setMsg(null);
+      setTransactionAlert({
+        title: /presupuesto|dinero|caja/i.test(err)
+          ? "Presupuesto insuficiente"
+          : /vencid|expirad/i.test(err)
+            ? "Solicitud vencida"
+            : "No se pudo completar la cesión",
+        message: err,
       });
-      setPicked(null);
-      setLoanCounteroffer(null);
+      return;
     }
+    setMsg(`${current.name} llega a cesión.`);
+    playGameSound("sign");
+    setMarketMoment({
+      kind: "loan",
+      player: current,
+      destination: clubId,
+      fee: loanFee(current, loanYears),
+      loanSeasons: loanYears,
+      optionFee,
+    });
+    setPicked(null);
+    setLoanCounteroffer(null);
   };
   // Escaparate y ofertas: solo jugadores propios. Los cedidos no se pueden vender ni ofrecer.
   const mine = useMemo(
@@ -534,6 +561,7 @@ export function Market() {
             ["listed", "En venta"],
             ["contracts", "Contratos"],
             ["history", "Historial"],
+            ["watchlist", "Seguimiento"],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -615,24 +643,34 @@ export function Market() {
                               variant="club"
                               onClick={() => {
                                 const err = acceptIncoming(o.id);
-                                setMsg(err ?? "Trato cerrado.");
-                                if (!err) {
-                                  playGameSound("sale");
-                                  setMarketMoment({
-                                    kind: o.kind === "loan" ? "loan" : "sale",
-                                    player: p,
-                                    destination: o.fromClubId,
-                                    fee: o.fee,
-                                    loanSeasons:
-                                      o.kind === "loan"
-                                        ? o.loanSeasons
-                                        : undefined,
-                                    optionFee:
-                                      o.kind === "loan"
-                                        ? o.loanOptionFee
-                                        : undefined,
+                                if (err) {
+                                  setMsg(null);
+                                  setTransactionAlert({
+                                    title: /presupuesto|dinero|caja/i.test(err)
+                                      ? "Presupuesto insuficiente"
+                                      : /vencid|expirad/i.test(err)
+                                        ? "Oferta vencida"
+                                        : "No se pudo cerrar el trato",
+                                    message: err,
                                   });
+                                  return;
                                 }
+                                setMsg("Trato cerrado.");
+                                playGameSound("sale");
+                                setMarketMoment({
+                                  kind: o.kind === "loan" ? "loan" : "sale",
+                                  player: p,
+                                  destination: o.fromClubId,
+                                  fee: o.fee,
+                                  loanSeasons:
+                                    o.kind === "loan"
+                                      ? o.loanSeasons
+                                      : undefined,
+                                  optionFee:
+                                    o.kind === "loan"
+                                      ? o.loanOptionFee
+                                      : undefined,
+                                });
                               }}
                             >
                               Aceptar
@@ -1036,6 +1074,8 @@ export function Market() {
                   key={p.id}
                   player={p}
                   active={picked === p.id}
+                  watched={(save.watchlist ?? []).includes(p.id)}
+                  onToggleWatch={() => toggleWatchlist(p.id)}
                   onPick={() => {
                     setPicked(p.id);
                     setLoanBuyOption(false);
@@ -1047,6 +1087,63 @@ export function Market() {
             )}
           </ul>
           <Pager page={safePage} pages={pages} onPage={setPage} />
+        </>
+      ) : null}
+
+      {tab === "watchlist" ? (
+        <>
+          <div className="flex items-center gap-3">
+            <input
+              value={q}
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Buscar jugador seguido"
+              aria-label="Buscar jugador seguido"
+              className="h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-sm shadow-[var(--shadow-border)] outline-none placeholder:text-fg-subtle focus:shadow-[var(--shadow-border-hover)]"
+            />
+            <p className="shrink-0 text-xs text-fg-muted">
+              {watchlistRows.length} jugador{watchlistRows.length === 1 ? "" : "es"}
+            </p>
+          </div>
+          <ul className="overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-border)]">
+            {watchlistRows.length === 0 ? (
+              <li className="px-3 py-4 text-sm text-fg-muted">
+                {save.watchlist?.length
+                  ? "Ningún jugador seguido coincide con la búsqueda."
+                  : "Todavía no sigues a ningún jugador. Guárdalos desde el mercado con el icono de marcador."}
+              </li>
+            ) : (
+              watchlistRows.map((player) => (
+                <li
+                  key={player.id}
+                  className="flex items-center gap-3 border-b border-border/60 px-3 py-2.5 last:border-0"
+                >
+                  <PlayerPortrait player={player} size="row" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{player.name}</p>
+                    <p className="truncate text-[11px] text-fg-muted">
+                      {POS_LABEL[player.pos]} · {player.age} años · POT {player.pot}
+                      {" · "}
+                      {player.clubId === FREE_AGENT
+                        ? "Agente libre"
+                        : clubById(player.clubId).short}
+                    </p>
+                  </div>
+                  <span className={cn("shrink-0 font-display text-lg tabular-nums", ovrClass(player.ovr))}>
+                    {player.ovr}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Quitar a ${player.name} del seguimiento`}
+                    title="Quitar del seguimiento"
+                    onClick={() => toggleWatchlist(player.id)}
+                    className="flex size-10 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10"
+                  >
+                    <Bookmark className="size-4 fill-current" />
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
         </>
       ) : null}
 
@@ -1444,6 +1541,35 @@ export function Market() {
           </section>
         </div>
       ) : null}
+      {transactionAlert ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="market-transaction-alert-title"
+          onClick={() => setTransactionAlert(null)}
+        >
+          <section
+            className="w-full max-w-sm rounded-2xl bg-elevated p-5 shadow-[var(--shadow-border)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-1 size-5 shrink-0 text-bad" />
+              <div className="min-w-0">
+                <h2 id="market-transaction-alert-title" className="font-display text-xl font-semibold">
+                  {transactionAlert.title}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                  {transactionAlert.message}
+                </p>
+              </div>
+            </div>
+            <Button className="mt-5 w-full" variant="outline" onClick={() => setTransactionAlert(null)}>
+              Entendido
+            </Button>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1451,28 +1577,29 @@ export function Market() {
 function MarketRow({
   player,
   active,
+  watched,
+  onToggleWatch,
   onPick,
 }: {
   player: Player;
   active: boolean;
+  watched: boolean;
+  onToggleWatch: () => void;
   onPick: () => void;
 }) {
   const free = player.clubId === FREE_AGENT;
   const club = free ? null : clubById(player.clubId);
   return (
-    <li>
+    <li className={cn("flex items-center border-b border-border/60 last:border-0", active && "bg-fg/6")}>
       <button
         type="button"
         onClick={onPick}
-        className={cn(
-          "flex w-full items-center gap-3 border-b border-border/60 px-3 py-2.5 text-left last:border-0 hover:bg-fg/4",
-          active && "bg-fg/6",
-        )}
+        className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2.5 text-left hover:bg-fg/4 sm:gap-3 sm:px-3"
       >
         <PlayerPortrait player={player} size="row" />
         <span
           className={cn(
-            "w-8 font-display text-lg tabular-nums",
+            "w-7 shrink-0 font-display text-lg tabular-nums sm:w-8",
             ovrClass(player.ovr),
           )}
         >
@@ -1482,7 +1609,7 @@ function MarketRow({
           <span className="block truncate text-sm font-medium">
             {player.name}
           </span>
-          <span className="text-[11px] text-fg-muted">
+          <span className="block truncate text-[11px] text-fg-muted">
             {POS_LABEL[player.pos]} · {player.age} años · POT {player.pot}
             {player.nat ? ` · ${NAT_LABEL[player.nat] ?? player.nat}` : ""}
             {player.listed ? " · en venta" : ""}
@@ -1491,13 +1618,23 @@ function MarketRow({
         {club ? (
           <ClubCrest club={club} size={22} />
         ) : (
-          <span className="rounded-full bg-comp-uecl/20 px-2 py-0.5 text-[10px] font-medium uppercase text-comp-uecl">
+          <span className="shrink-0 rounded-full bg-comp-uecl/20 px-2 py-0.5 text-[10px] font-medium uppercase text-comp-uecl">
             Libre
           </span>
         )}
-        <span className="w-16 text-right text-xs tabular-nums text-fg-muted">
+        <span className="w-14 shrink-0 text-right text-xs tabular-nums text-fg-muted sm:w-16">
           {free ? "Sin coste" : formatMoney(player.value)}
         </span>
+      </button>
+      <button
+        type="button"
+        aria-label={watched ? `Quitar a ${player.name} del seguimiento` : `Seguir a ${player.name}`}
+        aria-pressed={watched}
+        title={watched ? "Quitar del seguimiento" : "Agregar al seguimiento"}
+        onClick={onToggleWatch}
+        className="mr-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-fg-muted hover:bg-primary/10 hover:text-primary"
+      >
+        <Bookmark className={cn("size-4", watched && "fill-current text-primary")} />
       </button>
     </li>
   );

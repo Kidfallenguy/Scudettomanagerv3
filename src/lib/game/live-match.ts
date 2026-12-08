@@ -1125,6 +1125,35 @@ export class LiveEngine {
     return { side, taker, scored, text, tone, done: Boolean(sh.winner) };
   }
 
+  finishImmediately(pendingSituation?: Situation): MatchResult {
+    if (pendingSituation) {
+      this.resolve(pendingSituation, this.aiInput(pendingSituation));
+    }
+
+    let safety = 0;
+    while (this.status !== "ft" && safety < 300) {
+      safety += 1;
+      if (this.status === "ht") {
+        this.resume();
+      } else if (this.status === "et") {
+        this.startExtraTime();
+      } else if (this.status === "pens") {
+        if (!this.shootoutState) this.beginShootout();
+        else this.shootoutKick();
+      } else {
+        const result = this.step();
+        if (result.situation) {
+          this.resolve(result.situation, this.aiInput(result.situation));
+        }
+      }
+    }
+
+    if (this.status !== "ft") {
+      throw new Error("No se pudo completar el partido automáticamente.");
+    }
+    return this.finish();
+  }
+
   // ---------- Final ----------
 
   finish(): MatchResult {

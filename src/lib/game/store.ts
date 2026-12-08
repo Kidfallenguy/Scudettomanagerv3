@@ -146,6 +146,7 @@ import {
 import {
   advanceToUserMatch,
   lineupProblems,
+  lineupPositionProblems,
   sanitizeMissingLineup,
   sanitizeUserLineup,
   simSlot,
@@ -193,7 +194,7 @@ import {
   wageBill,
 } from "./world";
 
-const SAVE_VERSION = 11;
+const SAVE_VERSION = 12;
 const STORAGE_KEY = "scudetto-save-v1";
 export const SLOT_COUNT = 5;
 
@@ -254,6 +255,7 @@ type Actions = {
   acceptSponsorOffer: (offerId: string, replaceId?: string) => string | null;
   substituteUnavailable: (permanent: boolean) => string | null;
   toggleNoOffers: (playerId: string) => void;
+  toggleWatchlist: (playerId: string) => void;
   goToNextMatch: () => void;
   simulateNextCalendarSlot: (date: string) => CalendarSimulationSummary | null;
   playPending: (watch: boolean) => void;
@@ -508,7 +510,7 @@ export function emptyShell(): GameSave {
     budget: 0,
     news: [],
     lastMatch: null,
-    pressFrequency: "every",
+    pressFrequency: "important",
     pendingPressConference: null,
     pressHistory: [],
     pressPromises: [],
@@ -525,6 +527,7 @@ export function emptyShell(): GameSave {
     scouts: [],
     academyLevel: 1,
     offers: [],
+    watchlist: [],
     loans: [],
     popups: [],
     uclGroups: UCL_GROUPS.map((g) => [...g]),
@@ -596,6 +599,18 @@ function normalizeRescue(raw: GameSave["clubRescue"]): GameSave["clubRescue"] {
       raw.status === "completed" || balance === 0 ? "completed" : "active",
     history,
   };
+}
+
+function normalizeWatchlist(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (id): id is string =>
+          typeof id === "string" && id.length > 0 && id.length <= 200,
+      ),
+    ),
+  ].slice(0, 200);
 }
 
 function pickData(s: GameSave, normalizePlayers = true): GameSave {
@@ -688,6 +703,7 @@ function pickData(s: GameSave, normalizePlayers = true): GameSave {
     scouts: s.scouts ?? [],
     academyLevel: s.academyLevel ?? 1,
     offers: s.offers ?? [],
+    watchlist: normalizeWatchlist(s.watchlist),
     loans: s.loans ?? [],
     // Las ofertas ya no salen como popup: viven en Mercado → Ofertas.
     popups: (s.popups ?? []).filter((p) => p.kind !== "offer"),
@@ -1002,6 +1018,10 @@ function normalizeSave(raw: Partial<GameSave> | null | undefined): GameSave {
   if (!raw || typeof raw !== "object") return base;
   const merged = { ...base, ...raw };
   const save = pickData(merged);
+  save.watchlist = normalizeWatchlist(save.watchlist);
+  if (Number(raw.version) < SAVE_VERSION && raw.pressFrequency === "every") {
+    save.pressFrequency = "important";
+  }
   if (!Array.isArray(raw.nationalTournaments)) {
     const tournaments = nationalTournamentsForSeason(
       save.season,
@@ -2247,6 +2267,14 @@ export const useGame = create<GameStore>()(
           : s.offers;
         set({ players, offers });
       },
+      toggleWatchlist: (playerId) => {
+        const watchlist = get().watchlist ?? [];
+        set({
+          watchlist: watchlist.includes(playerId)
+            ? watchlist.filter((id) => id !== playerId)
+            : [...watchlist, playerId].slice(-200),
+        });
+      },
       goToNextMatch: () => {
         const s = cloneSave(get());
         if (s.seasonOver) {
@@ -2355,6 +2383,10 @@ export const useGame = create<GameStore>()(
         // Con bajas en el once no se juega: la pantalla del partido muestra el cartel con las opciones.
         if (lineupProblems(s).length) {
           set({ screen: "preview" });
+          return;
+        }
+        if (lineupPositionProblems(s).length) {
+          set({ screen: "tactics" });
           return;
         }
         sanitizeMissingLineup(s);

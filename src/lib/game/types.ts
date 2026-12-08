@@ -1249,6 +1249,8 @@ export interface GameSave {
   scouts: ScoutMission[];
   academyLevel: number;
   offers: TransferOffer[];
+  /** Players saved by the manager to follow their development in this career. */
+  watchlist?: string[];
   loans: LoanRecord[];
   popups: GamePopup[];
   uclGroups: string[][];
