@@ -544,6 +544,14 @@ export function MatchResultView() {
       className="flex min-h-dvh flex-col bg-bg px-4 py-8"
       style={clubThemeStyle(comp, clubById(userClubId).color)}
     >
+      <Button
+        variant="outline"
+        size="sm"
+        className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-[60]"
+        onClick={finishWatch}
+      >
+        Volver al despacho
+      </Button>
       <div className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6">
         <p className="text-center text-xs font-medium uppercase tracking-[0.2em] text-fg-muted">
           {comp
